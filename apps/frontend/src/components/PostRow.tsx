@@ -60,7 +60,8 @@ export const PostRow: React.FC<PostRowProps> = ({
   credentials,
 }) => {
   const [showRecoveryModal, setShowRecoveryModal] = useState(false);
-  const [isStuckPublishing, setIsStuckPublishing] = useState(false);
+  const [publishingElapsed, setPublishingElapsed] = useState<number>();
+  const isStuckPublishing = (publishingElapsed ?? 0) > 120;
 
   // Enhanced status badge with modern design
   const getStatusBadge = (status: PostStatusType): string => {
@@ -134,9 +135,9 @@ export const PostRow: React.FC<PostRowProps> = ({
       if (post.status === "PUBLISHING" && post.publishingProgress?.startedAt) {
         const timeElapsed =
           Date.now() - new Date(post.publishingProgress.startedAt).getTime();
-        setIsStuckPublishing(timeElapsed > 2 * 60 * 1000);
+        setPublishingElapsed(Math.max(0, Math.floor(timeElapsed / 1000)));
       } else {
-        setIsStuckPublishing(false);
+        setPublishingElapsed(undefined);
       }
     };
 
@@ -205,13 +206,9 @@ export const PostRow: React.FC<PostRowProps> = ({
                   currentStep={post.publishingProgress.currentStep}
                   size="sm"
                 />
-                {post.publishingProgress.startedAt && (
+                {publishingElapsed !== undefined && (
                   <span className="text-xs text-gray-400">
-                    {Math.floor(
-                      (Date.now() -
-                        new Date(post.publishingProgress.startedAt).getTime()) /
-                        1000,
-                    )}
+                    {publishingElapsed}
                     s
                   </span>
                 )}

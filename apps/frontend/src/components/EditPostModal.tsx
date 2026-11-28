@@ -1,4 +1,4 @@
-import { PostStatus, type Post, type PostStatusType } from "@/types";
+import type { Post } from "@/types";
 import {
   AlertCircle,
   CheckCircle2,
@@ -38,9 +38,6 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
     post.topic ? post.topic.split(",").map((t) => t.trim()) : []
   );
   const [description, setDescription] = useState(post.comment || "");
-  const [status, setStatus] = useState<PostStatusType>(
-    post.status as PostStatusType
-  );
   const [selectedAccountId, setSelectedAccountId] = useState<string>(
     post.threadsAccountId || ""
   );
@@ -103,6 +100,7 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
     setLinkErrors(newErrors);
   };
 
+  // REQ-POST-001
   const handleSave = async () => {
     if (!content.trim()) {
       setError("Content is required");
@@ -122,7 +120,6 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
         content: content.trim(),
         topic: topicTags.length > 0 ? topicTags.join(", ") : undefined,
         comment: description.trim() || undefined,
-        status,
         imageUrls: links,
         threadsAccountId: selectedAccountId || undefined,
       });
@@ -232,21 +229,6 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
               </select>
             </div>
           )}
-
-          {/* Status */}
-          <div>
-            <label className="block text-sm font-medium mb-2">Status</label>
-            <select
-              className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              value={status}
-              onChange={(e) => setStatus(e.target.value as PostStatusType)}
-            >
-              <option value={PostStatus.DRAFT}>Draft</option>
-              <option value={PostStatus.SCHEDULED}>Scheduled</option>
-              <option value={PostStatus.PUBLISHED}>Published</option>
-              <option value={PostStatus.FAILED}>Failed</option>
-            </select>
-          </div>
 
           {/* Image Links */}
           <div>
@@ -405,7 +387,7 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
           <div className="flex gap-3 pt-4 border-t">
             <Button
               onClick={handleSave}
-              disabled={saving || !linkValidation.valid}
+              disabled={saving || !content.trim() || (links.length > 0 && !linkValidation.valid)}
               className="flex-1"
             >
               {saving ? "Saving..." : "Save Changes"}

@@ -9,6 +9,7 @@ import {
   PostType,
 } from "../../src/models/Post.js";
 import { postQueue } from "../../src/queue/postQueue.js";
+import { getNextExecutionAt } from "../../src/queue/schedulerQueue.js";
 
 describe("PostService Integration Tests", () => {
   const postService = new PostService();
@@ -25,11 +26,13 @@ describe("PostService Integration Tests", () => {
     await testSetup.cleanup();
   });
 
+  // Covers: REQ-POST-001, SCN-POST-001-1
   describe("createPost", () => {
     it("should create a new post with DRAFT status", async () => {
       const postData = {
         content: "Test post content",
         postType: PostType.TEXT,
+        threadsAccountId: "507f1f77bcf86cd799439011",
       };
 
       const post = await postService.createPost(postData);
@@ -37,6 +40,7 @@ describe("PostService Integration Tests", () => {
       expect(post._id).toBeDefined();
       expect(post.status).toBe(PostStatus.DRAFT);
       expect(post.content).toBe("Test post content");
+      expect(post.threadsAccountId?.toString()).toBe("507f1f77bcf86cd799439011");
     });
 
     it("should validate post has required fields", async () => {
@@ -133,20 +137,21 @@ describe("PostService Integration Tests", () => {
       expect(updated?.content).toBe("Updated content");
     });
 
+    // Covers: REQ-POST-001, SCN-POST-001-2
     it("should not allow status change via updatePost", async () => {
       const post = await testSetup.createMockPost({
         status: PostStatus.DRAFT,
       });
 
-      // Note: This depends on your business logic
-      // Some apps allow it, some don't
       const updated = await postService.updatePost(post._id.toString(), {
         status: PostStatus.PUBLISHED,
+        threadsPostId: "forged-id",
+        content: "Updated draft",
       });
 
-      // Verify the actual behavior of your application
-      expect(updated).toBeDefined();
-      expect(updated?.status).toBeDefined();
+      expect(updated.status).toBe(PostStatus.DRAFT);
+      expect(updated.threadsPostId).toBeUndefined();
+      expect(updated.content).toBe("Updated draft");
     });
   });
 
@@ -209,6 +214,72 @@ describe("PostService Integration Tests", () => {
       ]);
 
       expect(result.deletedCount).toBe(0);
+    });
+  });
+
+  // Covers: REQ-POST-002, SCN-POST-002-1, SCN-POST-002-2
+  describe("scheduled post removal", () => {
+    it("clears the schedule when cancelling the final scheduled post", async () => {
+      const post = await testSetup.createMockPost();
+      const id = post._id.toString();
+      const scheduledAt = new Date(Date.now() + 60_000);
+      await postService.schedulePost(id, { pattern: SchedulePattern.ONCE, scheduledAt });
+      expect(await getNextExecutionAt()).toBe(scheduledAt.getTime());
+
+      const cancelled = await postService.cancelSchedule(id);
+
+      expect(cancelled.status).toBe(PostStatus.DRAFT);
+      expect(cancelled.scheduledAt).toBeUndefined();
+      expect(cancelled.scheduleConfig?.pattern).toBeUndefined();
+      expect(await getNextExecutionAt()).toBeNull();
+    });
+
+    it("deletes valid IDs and updates the scheduler even when the batch has malformed IDs", async () => {
+      const post = await testSetup.createMockPost();
+      const id = post._id.toString();
+      const scheduledAt = new Date(Date.now() + 60_000);
+      await postService.schedulePost(id, { pattern: SchedulePattern.ONCE, scheduledAt });
+
+      expect(await postService.bulkDelete(["invalid", id])).toEqual({ deletedCount: 1 });
+      expect(await Post.findById(id)).toBeNull();
+      expect(await getNextExecutionAt()).toBeNull();
+    });
+  });
+
+  // Covers: REQ-POST-003, SCN-POST-003-1, SCN-POST-003-2
+  describe("retryFailedPost", () => {
+    it("restores a failed schedule once and gives a retry its own execution time", async () => {
+      const previousTime = new Date(Date.now() - 60_000);
+      const post = await testSetup.createMockPost({
+        status: PostStatus.FAILED,
+        scheduledAt: previousTime,
+        scheduleConfig: { pattern: SchedulePattern.ONCE, scheduledAt: previousTime },
+        jobId: "retained-failed-job",
+      });
+      const id = post._id.toString();
+
+      const results = await Promise.all([
+        postService.retryFailedPost(id),
+        postService.retryFailedPost(id),
+      ]);
+
+      expect(results.filter((result) => result === "conflict")).toHaveLength(1);
+      const updated = await Post.findById(id);
+      expect(updated?.status).toBe(PostStatus.SCHEDULED);
+      expect(updated?.scheduledAt?.getTime()).toBeGreaterThan(previousTime.getTime());
+      expect(updated?.jobId).toBeUndefined();
+      expect(await getNextExecutionAt()).toBe(updated?.scheduledAt?.getTime());
+    });
+
+    it("preserves posts with a Threads ID even when marked failed", async () => {
+      const post = await testSetup.createMockPost({
+        status: PostStatus.FAILED,
+        threadsPostId: "published-id",
+      });
+      expect(await postService.retryFailedPost(post._id.toString())).toBe("conflict");
+      const unchanged = await Post.findById(post._id);
+      expect(unchanged?.status).toBe(PostStatus.FAILED);
+      expect(unchanged?.threadsPostId).toBe("published-id");
     });
   });
 

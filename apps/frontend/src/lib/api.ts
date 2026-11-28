@@ -1,4 +1,4 @@
-import axios from "axios";
+import axios, { type AxiosRequestConfig } from "axios";
 
 const API_BASE_URL = "/api";
 
@@ -447,15 +447,15 @@ export const excelApi = {
 
 // Aggregated API client for use in components
 export const api = {
-  get: (path: string, config?: any) =>
+  get: (path: string, config?: AxiosRequestConfig) =>
     axios.get(`${API_BASE_URL}${path}`, config),
-  post: (path: string, data?: any, config?: any) =>
+  post: (path: string, data?: unknown, config?: AxiosRequestConfig) =>
     axios.post(`${API_BASE_URL}${path}`, data, config),
-  put: (path: string, data?: any, config?: any) =>
+  put: (path: string, data?: unknown, config?: AxiosRequestConfig) =>
     axios.put(`${API_BASE_URL}${path}`, data, config),
-  patch: (path: string, data?: any, config?: any) =>
+  patch: (path: string, data?: unknown, config?: AxiosRequestConfig) =>
     axios.patch(`${API_BASE_URL}${path}`, data, config),
-  delete: (path: string, config?: any) =>
+  delete: (path: string, config?: AxiosRequestConfig) =>
     axios.delete(`${API_BASE_URL}${path}`, config),
   ...postsApi,
   ...monitoringApi,

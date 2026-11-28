@@ -568,8 +568,7 @@ export class EventDrivenScheduler {
       if (
         !earliestPost ||
         !earliestPost.scheduledAt ||
-        (currentNextExec &&
-          earliestPost.scheduledAt.getTime() !== currentNextExec)
+        earliestPost.scheduledAt.getTime() !== currentNextExec
       ) {
         log.info("🔄 Rescheduling: Next post changed after cancellation");
         await this.scheduleNextCheck();

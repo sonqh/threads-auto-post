@@ -332,7 +332,7 @@ export const PostsList: React.FC = () => {
         alert("Failed to cancel schedules. Please try again.");
       }
     },
-    [fetchPosts, selectedStatus, page],
+    [fetchPosts, selectedStatus, page, selectedAccountId],
   );
 
   const handleBulkEditStatus = useCallback(() => {
@@ -621,32 +621,31 @@ export const PostsList: React.FC = () => {
   }, []);
 
   // Handlers - Post Management
-  const handleNewPost = useCallback(async () => {
-    try {
-      // Create empty post associated with selected account
-      const newPostData: Partial<Post> = {
-        content: "",
-        postType: "TEXT",
-        imageUrls: [],
-        threadsAccountId: selectedAccountId || undefined,
-      };
-
-      const newPost = await createPost(newPostData);
-      setEditingPost(newPost);
-      setShowEditModal(true);
-    } catch (error) {
-      console.error("Failed to create new post:", error);
-      alert("Failed to create new post. Please try again.");
-    }
-  }, [createPost, selectedAccountId]);
+  // REQ-POST-001
+  const handleNewPost = useCallback(() => {
+    const now = new Date();
+    setEditingPost({
+      _id: "new-draft",
+      createdAt: now,
+      updatedAt: now,
+      content: "",
+      status: PostStatus.DRAFT,
+      postType: PostType.TEXT,
+      imageUrls: [],
+      threadsAccountId: selectedAccountId || undefined,
+    });
+    setShowEditModal(true);
+  }, [selectedAccountId]);
 
   const handleSavePost = useCallback(
     async (updatedPost: Partial<Post>) => {
       if (!editingPost) return;
 
       if (editingPost._id.startsWith("new-")) {
-        // New post - use createPost (it's already created, so update it)
-        await updatePost(editingPost._id, updatedPost);
+        await createPost({
+          ...updatedPost,
+          postType: editingPost.postType,
+        });
       } else {
         // Existing post - update
         await updatePost(editingPost._id, updatedPost);
@@ -663,6 +662,7 @@ export const PostsList: React.FC = () => {
     },
     [
       editingPost,
+      createPost,
       updatePost,
       fetchPosts,
       selectedStatus,
@@ -686,7 +686,7 @@ export const PostsList: React.FC = () => {
         selectedAccountId || undefined,
       );
     },
-    [fetchPosts, selectedStatus],
+    [fetchPosts, selectedStatus, selectedAccountId],
   );
 
   const handlePageSizeChange = useCallback(

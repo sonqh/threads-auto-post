@@ -1,3 +1,4 @@
+import { isObjectIdOrHexString } from "mongoose";
 import {
   Post,
   PostStatus,
@@ -12,6 +13,20 @@ import { threadsService } from "./ThreadsService.js";
 import { eventDrivenScheduler } from "./EventDrivenScheduler.js";
 import axios from "axios";
 import { log, logger } from "../config/logger.js";
+
+// REQ-POST-001
+const editablePostFields = [
+  "excelId", "topic", "content", "skipAI", "postType", "comment",
+  "videoUrl", "imageUrls", "mergeLinks",
+] as const;
+
+function editablePostData(data: Partial<IPost>): Partial<IPost> {
+  return Object.fromEntries(
+    editablePostFields
+      .filter((field) => Object.hasOwn(data, field))
+      .map((field) => [field, data[field]]),
+  );
+}
 
 export class PostService {
   private threadsAdapter: ThreadsAdapter;
@@ -67,7 +82,8 @@ export class PostService {
    */
   async createPost(data: Partial<IPost>): Promise<IPost> {
     const post = new Post({
-      ...data,
+      ...editablePostData(data),
+      threadsAccountId: data.threadsAccountId,
       status: PostStatus.DRAFT,
     });
     return post.save();
@@ -78,7 +94,10 @@ export class PostService {
    */
   async updatePost(id: string, data: Partial<IPost>): Promise<IPost> {
     const post = await this.getPost(id);
-    Object.assign(post, data);
+    post.set(editablePostData(data));
+    if (post.status === PostStatus.DRAFT && data.threadsAccountId !== undefined) {
+      post.threadsAccountId = data.threadsAccountId;
+    }
     return post.save();
   }
 
@@ -107,8 +126,19 @@ export class PostService {
    * Bulk delete posts
    */
   async bulkDelete(ids: string[]): Promise<{ deletedCount: number }> {
-    const result = await Post.deleteMany({ _id: { $in: ids } });
-    return { deletedCount: result.deletedCount || 0 };
+    // REQ-POST-002
+    const validIds = ids.filter((id) => typeof id === "string" && isObjectIdOrHexString(id));
+    if (validIds.length === 0) return { deletedCount: 0 };
+
+    const matching = { _id: { $in: validIds } };
+    const scheduled = process.env.USE_EVENT_DRIVEN_SCHEDULER === "true"
+      ? await Post.exists({ ...matching, status: PostStatus.SCHEDULED })
+      : null;
+    const result = await Post.deleteMany(matching);
+    if (scheduled && result.deletedCount > 0) {
+      await eventDrivenScheduler.onPostCancelled(scheduled._id.toString());
+    }
+    return { deletedCount: result.deletedCount };
   }
 
   /**
@@ -520,15 +550,60 @@ export class PostService {
    * Cancel scheduled post
    */
   async cancelSchedule(postId: string): Promise<IPost> {
-    const post = await this.getPost(postId);
+    // REQ-POST-002
+    const post = await Post.findOneAndUpdate(
+      { _id: postId, status: PostStatus.SCHEDULED },
+      {
+        $set: { status: PostStatus.DRAFT },
+        $unset: { scheduledAt: 1, scheduleConfig: 1, jobId: 1 },
+      },
+      { new: true },
+    );
+    if (!post) throw new Error("Post is not scheduled");
 
-    if (post.status !== PostStatus.SCHEDULED) {
-      throw new Error("Post is not scheduled");
+    if (process.env.USE_EVENT_DRIVEN_SCHEDULER === "true") {
+      await eventDrivenScheduler.onPostCancelled(postId);
     }
+    return post;
+  }
 
-    post.status = PostStatus.DRAFT;
-    post.scheduledAt = undefined;
-    return post.save();
+  // REQ-POST-003
+  async retryFailedPost(postId: string): Promise<IPost | "not-found" | "conflict"> {
+    const post = await Post.findById(postId);
+    if (!post) return "not-found";
+    if (post.status !== PostStatus.FAILED || post.threadsPostId) return "conflict";
+
+    // An overdue retry needs a new scheduled job ID so BullMQ does not return
+    // the retained failed job for the previous execution time.
+    const scheduledAt = post.scheduleConfig?.pattern && post.scheduledAt
+      ? new Date(Math.max(Date.now(), post.scheduledAt.getTime() + 1))
+      : undefined;
+
+    const updated = await Post.findOneAndUpdate(
+      {
+        _id: postId,
+        status: PostStatus.FAILED,
+        threadsPostId: { $in: [null, ""] },
+      },
+      {
+        $set: {
+          status: scheduledAt ? PostStatus.SCHEDULED : PostStatus.DRAFT,
+          publishingProgress: {
+            status: "pending",
+            currentStep: scheduledAt ? "Ready to retry" : "Reset to draft - edit and publish manually",
+          },
+          ...(scheduledAt && { scheduledAt }),
+        },
+        $unset: { error: 1, errorCategory: 1, suggestedAction: 1, jobId: 1 },
+      },
+      { new: true },
+    );
+    if (!updated) return "conflict";
+
+    if (scheduledAt && process.env.USE_EVENT_DRIVEN_SCHEDULER === "true") {
+      await eventDrivenScheduler.onPostScheduled(postId, scheduledAt);
+    }
+    return updated;
   }
 
   /**

@@ -20,15 +20,7 @@ export const ExcelImporter: React.FC<{ onImportComplete?: () => void }> = ({
   const [checkingDuplicates, setCheckingDuplicates] = useState(false);
   const [showDuplicateModal, setShowDuplicateModal] = useState(false);
   const [duplicateGroups, setDuplicateGroups] = useState<
-    Array<{
-      index: number;
-      content: string;
-      matches: any[];
-      description?: string;
-      topic?: string;
-      imageUrls?: string[];
-      duplicateType?: "EXACT" | "CONTENT_ONLY";
-    }>
+    React.ComponentProps<typeof DuplicatePostsModal>["duplicateGroups"]
   >([]);
   const [result, setResult] = useState<{
     success?: boolean;
@@ -55,43 +47,6 @@ export const ExcelImporter: React.FC<{ onImportComplete?: () => void }> = ({
     []
   );
 
-  const handleCheckDuplicates = useCallback(async () => {
-    if (!file) return;
-
-    setCheckingDuplicates(true);
-    try {
-      const response = await excelApi.checkDuplicates(file);
-      if (response.duplicates && response.duplicates.length > 0) {
-        // Transform API response to match state type
-        const transformed = response.duplicates.map((dup: any) => ({
-          index: dup.rowIndex ?? dup.index ?? 0,
-          content: dup.content || "",
-          matches: dup.matches || [],
-          description: dup.description,
-          topic: dup.topic,
-          imageUrls: dup.imageUrls,
-          duplicateType: dup.duplicateType || "EXACT",
-        }));
-        setDuplicateGroups(transformed);
-        setShowDuplicateModal(true);
-      } else {
-        // No duplicates, proceed with import
-        await handleImportAfterDuplicateCheck();
-      }
-    } catch (error: unknown) {
-      const errorMessage =
-        error instanceof Error ? error.message : "Failed to check duplicates";
-      setResult({
-        success: false,
-        imported: 0,
-        errors: 1,
-        errorDetails: [{ row: 0, error: errorMessage }],
-      });
-    } finally {
-      setCheckingDuplicates(false);
-    }
-  }, [file]);
-
   const handleImportAfterDuplicateCheck = useCallback(async () => {
     if (!file) return;
 
@@ -117,6 +72,43 @@ export const ExcelImporter: React.FC<{ onImportComplete?: () => void }> = ({
       setImporting(false);
     }
   }, [file, onImportComplete]);
+
+  const handleCheckDuplicates = useCallback(async () => {
+    if (!file) return;
+
+    setCheckingDuplicates(true);
+    try {
+      const response = await excelApi.checkDuplicates(file);
+      if (response.duplicates && response.duplicates.length > 0) {
+        // Transform API response to match state type
+        const transformed = response.duplicates.map((dup) => ({
+          index: dup.rowIndex,
+          content: dup.content || "",
+          matches: dup.matches || [],
+          description: dup.description,
+          topic: dup.topic,
+          imageUrls: dup.imageUrls,
+          duplicateType: dup.duplicateType || "EXACT",
+        }));
+        setDuplicateGroups(transformed);
+        setShowDuplicateModal(true);
+      } else {
+        // No duplicates, proceed with import
+        await handleImportAfterDuplicateCheck();
+      }
+    } catch (error: unknown) {
+      const errorMessage =
+        error instanceof Error ? error.message : "Failed to check duplicates";
+      setResult({
+        success: false,
+        imported: 0,
+        errors: 1,
+        errorDetails: [{ row: 0, error: errorMessage }],
+      });
+    } finally {
+      setCheckingDuplicates(false);
+    }
+  }, [file, handleImportAfterDuplicateCheck]);
 
   const handleImport = useCallback(async () => {
     await handleCheckDuplicates();

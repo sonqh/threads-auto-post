@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { isObjectIdOrHexString } from "mongoose";
 import { PostService } from "../services/PostService.js";
 import { monitoringService } from "../services/MonitoringService.js";
 import { Post, PostStatus } from "../models/Post.js";
@@ -653,41 +654,22 @@ router.get("/debug/scheduler-status", async (req, res) => {
 });
 
 // Retry failed post
+// REQ-POST-003
 router.post("/:id/retry", async (req, res) => {
   try {
-    const post = await Post.findById(req.params.id);
-
-    if (!post) {
+    if (!isObjectIdOrHexString(req.params.id)) {
+      return res.status(400).json({ error: "Invalid post ID" });
+    }
+    const post = await postService.retryFailedPost(req.params.id);
+    if (post === "not-found") {
       return res.status(404).json({ error: "Post not found" });
     }
-
-    // Reset post status based on whether it was originally scheduled
-    const wasScheduled = post.scheduleConfig && post.scheduledAt;
-
-    if (wasScheduled) {
-      // Revert to scheduled status
-      post.status = PostStatus.SCHEDULED;
-      post.error = undefined;
-      post.publishingProgress = {
-        status: "pending",
-        currentStep: "Ready to retry",
-      };
-    } else {
-      // For manual posts, change from FAILED to DRAFT so user can edit and republish
-      post.status = PostStatus.DRAFT;
-      post.error = undefined;
-      post.publishingProgress = {
-        status: "pending",
-        currentStep: "Reset to draft - edit and publish manually",
-      };
+    if (post === "conflict") {
+      return res.status(409).json({ error: "Only failed posts without a Threads post ID can be retried" });
     }
-
-    await post.save();
-
-    // If it was scheduled, the scheduler will pick it up automatically
     res.json({
       success: true,
-      message: wasScheduled
+      message: post.status === PostStatus.SCHEDULED
         ? "Post reset to SCHEDULED - will retry automatically"
         : "Post reset to DRAFT - edit and publish manually",
       post,
