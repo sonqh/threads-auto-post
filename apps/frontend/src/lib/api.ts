@@ -299,6 +299,11 @@ export const postsApi = {
 };
 
 export const monitoringApi = {
+  async getPublishingAttention(): Promise<{ delayedEnqueue: number; needsReview: number }> {
+    const { data } = await axios.get<{ delayedEnqueue: number; needsReview: number }>(`${API_BASE_URL}/posts/monitoring/publishing`);
+    return data;
+  },
+
   async getQueueStats(): Promise<{
     totalJobs: number;
     activeJobs: number;

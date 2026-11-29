@@ -11,6 +11,7 @@
 - [x] 1.2 Move Publish Now and both schedulers to the execution path. Verify existing queue payloads, cancellation before dispatch, and repeated schedule occurrences. Update the frontend for the accepted response and account errors. [REQ-PUB-001] Verify: `npm run build --workspaces && npm run lint -w apps/frontend && npm run test:integration:isolated`
 - [x] 1.3 Persist per-part comment progress and display independent comment recovery. Verify that retry resumes from the last confirmed part on the original platform post. [REQ-PUB-002] Verify: `npm run build --workspaces && npm run lint -w apps/frontend && npm run test:integration:isolated`
 - [x] 1.4 Guard reserved publishing content against concurrent edits and keep older ambiguous posts in review. Verify that terminal results belong to the dispatch attempt that produced them. [REQ-PUB-001] Verify: `npm run build --workspaces && npm run lint -w apps/frontend && npm run test:integration:isolated`
+- [x] 1.5 Show overdue enqueue and review counts in Control Center, including during a Redis outage. [REQ-PUB-001] [REQ-UX-003] Verify: `npm run build --workspaces && npm run lint -w apps/frontend && npm run test:integration:isolated`
 
 ## 2. Content draft MVP
 

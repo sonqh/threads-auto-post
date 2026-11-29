@@ -6,6 +6,7 @@ import { PostEditConflict, PostService } from "../../src/services/PostService.js
 import { EventDrivenScheduler } from "../../src/services/EventDrivenScheduler.js";
 import { SchedulerService } from "../../src/services/SchedulerService.js";
 import { recoverLegacyPublishing } from "../../src/services/recoverLegacyPublishing.js";
+import { MonitoringService } from "../../src/services/MonitoringService.js";
 import { testSetup } from "./setup.js";
 
 function fakeThreads(): PublishingAdapter {
@@ -67,6 +68,25 @@ describe("durable publishing", () => {
     expect((await PublishingExecution.findById(execution._id))?.queuedAt).toBeUndefined();
     await service.recoverQueue();
     expect(enqueue.mock.calls.map(([entry]) => entry._id)).toEqual([execution._id, execution._id]);
+  });
+
+  // Covers: REQ-PUB-001, REQ-UX-003, SCN-PUB-001-4
+  it("shows overdue enqueue and review counts using MongoDB alone", async () => {
+    const now = new Date();
+    const posts = await Promise.all([
+      testSetup.createMockPost(),
+      testSetup.createMockPost({ status: PostStatus.SCHEDULED, scheduledAt: new Date(now.getTime() + 120_000) }),
+      testSetup.createMockPost(),
+      testSetup.createMockPost({ status: PostStatus.FAILED, publishingNeedsReview: true }),
+    ]);
+    const service = new PublishingService(async () => fakeThreads(), async () => { throw new Error("Redis unavailable"); });
+    for (const post of posts.slice(0, 3)) {
+      await service.accept(post, { occurrenceAt: post.scheduledAt });
+    }
+    await Post.updateOne({ _id: posts[2]._id }, { $unset: { publishingExecutionId: 1 } });
+
+    expect(await new MonitoringService().getPublishingAttention(new Date(now.getTime() + 70_000)))
+      .toEqual({ delayedEnqueue: 1, needsReview: 1 });
   });
 
   // Covers: REQ-PUB-001, SCN-PUB-001-3

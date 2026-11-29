@@ -398,6 +398,14 @@ router.post("/bulk-cancel", async (req, res) => {
 // ============================================
 
 // Get queue statistics
+router.get("/monitoring/publishing", async (_req, res) => {
+  try {
+    res.json(await monitoringService.getPublishingAttention());
+  } catch {
+    res.status(503).json({ error: "Publishing status is temporarily unavailable." });
+  }
+});
+
 router.get("/monitoring/stats", async (req, res) => {
   try {
     const stats = await monitoringService.getQueueStats();

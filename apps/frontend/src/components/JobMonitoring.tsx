@@ -277,6 +277,7 @@ const JobDetailsModal: React.FC<JobDetailsModalProps> = ({
 export const JobMonitoring: React.FC = () => {
   const [health, setHealth] = useState<HealthData | null>(null);
   const [stats, setStats] = useState<StatsData | null>(null);
+  const [publishing, setPublishing] = useState<Awaited<ReturnType<typeof monitoringApi.getPublishingAttention>> | null>(null);
   const [recentJobs, setRecentJobs] = useState<RecentJobsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -289,6 +290,7 @@ export const JobMonitoring: React.FC = () => {
   const [showFilters, setShowFilters] = useState(false);
 
   const loadMonitoringData = useCallback(() => {
+    void monitoringApi.getPublishingAttention().then(setPublishing).catch(() => setPublishing(null));
     return Promise.all([
       monitoringApi.getQueueHealth(),
       monitoringApi.getQueueStats(),
@@ -409,29 +411,40 @@ export const JobMonitoring: React.FC = () => {
     );
   };
 
+  const publishingAttention = publishing && (publishing.delayedEnqueue > 0 || publishing.needsReview > 0) && (
+    <div role="status" className="space-y-1 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
+      {publishing.delayedEnqueue > 0 && <p>Publishing requests waiting for the queue: {publishing.delayedEnqueue}</p>}
+      {publishing.needsReview > 0 && <p>Posts to verify on Threads: {publishing.needsReview}. Open Posts and select Needs Attention.</p>}
+    </div>
+  );
+
   if (!health || !stats) {
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Job Queue Control Center</CardTitle>
-        </CardHeader>
-        <CardContent className="flex items-center justify-center py-12">
-          {loadError ? (
-            <div role="alert" className="space-y-2 text-center">
-              <p className="font-medium">Could not load the queue</p>
-              <p className="text-sm text-muted-foreground">{loadError}</p>
-              <Button onClick={fetchMonitoringData} disabled={loading} variant="outline">Try Again</Button>
-            </div>
-          ) : (
-            <p role="status" className="text-muted-foreground">Loading monitoring data…</p>
-          )}
-        </CardContent>
-      </Card>
+      <div className="space-y-4">
+        {publishingAttention}
+        <Card>
+          <CardHeader>
+            <CardTitle>Job Queue Control Center</CardTitle>
+          </CardHeader>
+          <CardContent className="flex items-center justify-center py-12">
+            {loadError ? (
+              <div role="alert" className="space-y-2 text-center">
+                <p className="font-medium">Could not load the queue</p>
+                <p className="text-sm text-muted-foreground">{loadError}</p>
+                <Button onClick={fetchMonitoringData} disabled={loading} variant="outline">Try Again</Button>
+              </div>
+            ) : (
+              <p role="status" className="text-muted-foreground">Loading monitoring data…</p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
     );
   }
 
   return (
     <div className="space-y-6">
+      {publishingAttention}
       {loadError && (
         <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
           Showing the last available queue data. {loadError}
