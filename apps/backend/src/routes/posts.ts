@@ -1,8 +1,9 @@
 import { Router } from "express";
 import { isObjectIdOrHexString } from "mongoose";
-import { PostService } from "../services/PostService.js";
+import { PostEditConflict, PostService } from "../services/PostService.js";
 import { commentPublishingService } from "../services/CommentPublishingService.js";
 import { monitoringService } from "../services/MonitoringService.js";
+import { recoverLegacyPublishing } from "../services/recoverLegacyPublishing.js";
 import { CommentStatus, Post, PostStatus, SchedulePattern } from "../models/Post.js";
 import type { ScheduleConfig, IPost } from "../models/Post.js";
 
@@ -66,43 +67,13 @@ router.post("/:id/fix-stuck", async (req, res) => {
     if (post.publishingExecutionId) {
       return res.status(409).json({ error: "This execution is managed by the publishing worker." });
     }
-    // Check if post was actually published (has threadsPostId)
-    if (post.threadsPostId) {
-      // Post was published successfully, just update the status
-      post.status = PostStatus.PUBLISHED;
-      post.error = undefined;
-      post.publishingProgress = {
-        status: "published",
-        completedAt: new Date(),
-        currentStep: "Published successfully (recovered from stuck state)",
-      };
-      await post.save();
-
-      return res.json({
-        success: true,
-        message:
-          "Fixed! Post has threadsPostId - marked as PUBLISHED (was actually published)",
-        post,
-      });
-    } else {
-      // Post has no threadsPostId, so publishing failed
-      post.status = PostStatus.FAILED;
-      post.error = "Publishing timed out - worker stopped responding";
-      post.publishingProgress = {
-        status: "failed",
-        completedAt: new Date(),
-        currentStep: "Publishing failed",
-        error: "Worker stopped responding",
-      };
-      await post.save();
-
-      return res.json({
-        success: true,
-        message:
-          "Fixed! Post has no threadsPostId - marked as FAILED (publishing likely failed)",
-        post,
-      });
-    }
+    const recovered = await recoverLegacyPublishing(post);
+    if (!recovered) return res.status(409).json({ error: "The post changed. Refresh the list and try again." });
+    return res.json({
+      success: true,
+      message: recovered.publishingNeedsReview ? recovered.error : "Recovered the published post.",
+      post: recovered,
+    });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Unknown error";
     res.status(500).json({ error: message });
@@ -127,7 +98,7 @@ router.put("/:id", async (req, res) => {
     res.json(post);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Unknown error";
-    res.status(400).json({ error: message });
+    res.status(error instanceof PostEditConflict ? 409 : 400).json({ error: message });
   }
 });
 
@@ -623,38 +594,13 @@ router.post("/fix/stuck-publishing", async (req, res) => {
 
     const fixed = [];
     for (const post of stuckPosts) {
-      // Check if post actually has a threadsPostId (meaning it was published successfully)
-      if (post.threadsPostId) {
-        // Post was published successfully, just update the status
-        post.status = PostStatus.PUBLISHED;
-        post.error = undefined;
-        post.publishingProgress = {
-          status: "published",
-          completedAt: new Date(),
-          currentStep: "Published successfully (recovered)",
-        };
-        fixed.push({
-          _id: post._id,
-          reason: "Post has threadsPostId - was published successfully",
-          action: "Updated to PUBLISHED",
-        });
-      } else {
-        // Post failed to publish, mark as failed
-        post.status = PostStatus.FAILED;
-        post.error = "Publishing timed out (worker stopped responding)";
-        post.publishingProgress = {
-          status: "failed",
-          completedAt: new Date(),
-          currentStep: "Publishing failed",
-          error: "Worker stopped responding",
-        };
-        fixed.push({
-          _id: post._id,
-          reason: "No threadsPostId - publishing likely failed",
-          action: "Updated to FAILED",
-        });
-      }
-      await post.save();
+      const recovered = await recoverLegacyPublishing(post);
+      if (!recovered) continue;
+      fixed.push({
+        _id: post._id,
+        reason: recovered.error ?? "A published Threads post ID is recorded.",
+        action: recovered.publishingNeedsReview ? "Flagged for review" : "Updated to PUBLISHED",
+      });
     }
 
     res.json({

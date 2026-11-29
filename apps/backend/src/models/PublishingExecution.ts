@@ -31,6 +31,7 @@ export interface PublishingExecutionData {
   queuedAt?: Date;
   leaseId?: string;
   leaseUntil?: Date;
+  dispatchAttempt: number;
   containerId?: string;
   sendStartedAt?: Date;
   platformPostId?: string;
@@ -78,6 +79,7 @@ const publishingExecution = new Schema<PublishingExecutionData>({
   queuedAt: Date,
   leaseId: String,
   leaseUntil: Date,
+  dispatchAttempt: { type: Number, default: 0 },
   containerId: String,
   sendStartedAt: Date,
   platformPostId: String,

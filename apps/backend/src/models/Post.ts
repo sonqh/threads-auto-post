@@ -71,6 +71,7 @@ export interface IPost extends Document {
   jobId?: string;
   publishingExecutionId?: string;
   publishingDispatchId?: string;
+  publishingDispatchAttempt?: number;
   publishingNeedsReview?: boolean;
   latestPublishedExecutionId?: string;
   publishingProgress?: {
@@ -170,6 +171,7 @@ const PostSchema = new Schema<IPost>(
     jobId: { type: String },
     publishingExecutionId: String,
     publishingDispatchId: String,
+    publishingDispatchAttempt: Number,
     publishingNeedsReview: Boolean,
     latestPublishedExecutionId: String,
     publishingProgress: {

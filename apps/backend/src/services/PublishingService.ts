@@ -11,6 +11,7 @@ import { CredentialStatus } from "../models/ThreadsCredential.js";
 import { postQueue } from "../queue/postQueue.js";
 import { threadsService } from "./ThreadsService.js";
 import { nextScheduledOccurrence } from "./scheduleOccurrences.js";
+import { recoverLegacyPublishing } from "./recoverLegacyPublishing.js";
 
 const leaseMs = 15 * 60_000;
 
@@ -183,12 +184,7 @@ export class PublishingService {
       post.publishingProgress?.currentStep?.startsWith("Queued for publishing") && !attemptsMade;
 
     if (post.status === PostStatus.PUBLISHING && !queued) {
-      await Post.updateOne({ _id: post._id, publishingExecutionId: null, status: PostStatus.PUBLISHING }, {
-        $set: {
-          status: PostStatus.FAILED, publishingNeedsReview: true,
-          error: "An older publishing job may already have reached Threads. Verify the result.",
-        },
-      });
+      await recoverLegacyPublishing(post);
       return undefined;
     }
     if (post.status !== PostStatus.SCHEDULED && !queued) return undefined;
@@ -243,6 +239,7 @@ export class PublishingService {
       $or: [{ state: "QUEUED" }, { state: "RUNNING", leaseUntil: { $lte: now } }],
     }, {
       $set: { state: "RUNNING", leaseId, leaseUntil: new Date(now.getTime() + leaseMs) },
+      $inc: { dispatchAttempt: 1 },
     }, { new: true });
     if (!execution) return null;
 
@@ -251,11 +248,16 @@ export class PublishingService {
       _id: execution.postId,
       publishingExecutionId: execution._id,
       publishingDispatchId: { $in: [null, execution._id] },
+      $or: [
+        { publishingDispatchAttempt: null },
+        { publishingDispatchAttempt: { $lte: execution.dispatchAttempt } },
+      ],
       status: { $in: [PostStatus.SCHEDULED, PostStatus.PUBLISHING] },
       ...(execution.occurrenceAt && { scheduledAt: execution.occurrenceAt }),
     }, {
       $set: {
         publishingDispatchId: execution._id, status: PostStatus.PUBLISHING,
+        publishingDispatchAttempt: execution.dispatchAttempt,
         publishingProgress: { status: "publishing", startedAt: now, currentStep: "Publishing to Threads" },
       },
     });
@@ -338,7 +340,11 @@ export class PublishingService {
   }
 
   private async project(execution: PublishingExecutionData): Promise<void> {
-    const selector = { _id: execution.postId, publishingDispatchId: execution._id };
+    const selector = {
+      _id: execution.postId,
+      publishingDispatchId: execution._id,
+      publishingDispatchAttempt: execution.dispatchAttempt || null,
+    };
     const post = await Post.findOne(selector);
     if (post) {
       const success = execution.state === "SUCCEEDED";
@@ -365,12 +371,15 @@ export class PublishingService {
         },
         $unset: {
           publishingDispatchId: 1,
+          publishingDispatchAttempt: 1,
           ...(next && { publishingExecutionId: 1, jobId: 1 }),
           ...(success && { error: 1, commentError: 1, commentNeedsReview: 1, threadsCommentId: 1, commentRetryCount: 1 }),
         },
       });
     }
-    await PublishingExecution.updateOne({ _id: execution._id, state: execution.state }, {
+    await PublishingExecution.updateOne({
+      _id: execution._id, state: execution.state, finishedAt: execution.finishedAt,
+    }, {
       $set: { projectedAt: new Date() },
     });
   }

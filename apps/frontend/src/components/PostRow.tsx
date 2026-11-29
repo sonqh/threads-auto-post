@@ -307,6 +307,7 @@ export const PostRow: React.FC<PostRowProps> = ({
               variant="ghost"
               size="sm"
               aria-label="Edit post"
+              disabled={post.status === "PUBLISHING" || (post.status === "SCHEDULED" && Boolean(post.publishingExecutionId))}
               onClick={() => onEdit(post)}
               className="size-10 p-0 lg:size-8"
             >

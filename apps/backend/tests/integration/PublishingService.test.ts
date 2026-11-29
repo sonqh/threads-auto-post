@@ -2,9 +2,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { PublishingExecution } from "../../src/models/PublishingExecution.js";
 import { PublishingService, type PublishingAdapter } from "../../src/services/PublishingService.js";
 import { Post, PostStatus, SchedulePattern } from "../../src/models/Post.js";
-import { PostService } from "../../src/services/PostService.js";
+import { PostEditConflict, PostService } from "../../src/services/PostService.js";
 import { EventDrivenScheduler } from "../../src/services/EventDrivenScheduler.js";
 import { SchedulerService } from "../../src/services/SchedulerService.js";
+import { recoverLegacyPublishing } from "../../src/services/recoverLegacyPublishing.js";
 import { testSetup } from "./setup.js";
 
 function fakeThreads(): PublishingAdapter {
@@ -117,6 +118,53 @@ describe("durable publishing", () => {
     expect(await service.process(execution._id)).toMatchObject({ state: "CANCELLED" });
     expect(adapter.createPostContainer).not.toHaveBeenCalled();
     expect(await Post.findById(post._id)).toMatchObject({ status: PostStatus.DRAFT });
+  });
+
+  // Covers: REQ-PUB-001, SCN-PUB-001-1
+  it("rejects an edit when a scheduler reserved the version the editor read", async () => {
+    const service = new PublishingService(async () => fakeThreads(), async () => undefined);
+    const posts = new PostService();
+    const post = await testSetup.createMockPost({
+      status: PostStatus.SCHEDULED, scheduledAt: new Date(Date.now() - 1000),
+    });
+    const postId = String(post._id);
+    const execution = await service.accept(post, { occurrenceAt: post.scheduledAt });
+    vi.spyOn(posts, "getPost").mockResolvedValueOnce(post);
+
+    await expect(posts.updatePost(postId, { content: "Concurrent edit" })).rejects.toBeInstanceOf(PostEditConflict);
+    await expect(posts.updatePost(postId, { content: "New edit" })).rejects.toBeInstanceOf(PostEditConflict);
+    expect((await Post.findById(postId))?.content).toBe(execution.snapshot.content);
+  });
+
+  // Covers: REQ-PUB-001, SCN-PUB-001-1
+  it("does not project a terminal result over a different dispatch attempt", async () => {
+    const service = new PublishingService(async () => fakeThreads(), async () => undefined);
+    const post = await testSetup.createMockPost();
+    const execution = await service.accept(post);
+    await Post.updateOne({ _id: post._id }, {
+      $set: { publishingDispatchId: execution._id, publishingDispatchAttempt: 2 },
+    });
+    await PublishingExecution.updateOne({ _id: execution._id }, {
+      $set: { state: "FAILED", finishedAt: new Date(), dispatchAttempt: 1 },
+    });
+
+    await service.recoverQueue();
+    expect(await Post.findById(post._id)).toMatchObject({
+      status: PostStatus.PUBLISHING, publishingDispatchAttempt: 2,
+    });
+  });
+
+  // Covers: REQ-PUB-001, SCN-PUB-001-3
+  it("keeps a legacy post without a receipt in review and blocks automatic retry", async () => {
+    const ambiguous = await testSetup.createMockPost({ status: PostStatus.PUBLISHING });
+    const confirmed = await testSetup.createMockPost({ status: PostStatus.PUBLISHING, threadsPostId: "confirmed-post" });
+    expect(await recoverLegacyPublishing(ambiguous)).toMatchObject({
+      status: PostStatus.FAILED, publishingNeedsReview: true,
+    });
+    expect(await new PostService().retryFailedPost(String(ambiguous._id))).toBe("conflict");
+    expect(await recoverLegacyPublishing(confirmed)).toMatchObject({
+      status: PostStatus.PUBLISHED, threadsPostId: "confirmed-post",
+    });
   });
 
   // Covers: REQ-PUB-001, SCN-PUB-001-1

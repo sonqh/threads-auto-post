@@ -20,6 +20,12 @@ const editablePostFields = [
   "videoUrl", "imageUrls", "mergeLinks",
 ] as const;
 
+export class PostEditConflict extends Error {
+  constructor() {
+    super("The post changed or is queued for publishing. Refresh the list and try again.");
+  }
+}
+
 function editablePostData(data: Partial<IPost>): Partial<IPost> {
   return Object.fromEntries(
     editablePostFields
@@ -90,11 +96,22 @@ export class PostService {
    */
   async updatePost(id: string, data: Partial<IPost>): Promise<IPost> {
     const post = await this.getPost(id);
-    post.set(editablePostData(data));
-    if (post.status === PostStatus.DRAFT && data.threadsAccountId !== undefined) {
-      post.threadsAccountId = data.threadsAccountId;
+    if (post.status === PostStatus.PUBLISHING ||
+        (post.status === PostStatus.SCHEDULED && post.publishingExecutionId)) {
+      throw new PostEditConflict();
     }
-    return post.save();
+    const fields = editablePostData(data);
+    if (post.status === PostStatus.DRAFT && data.threadsAccountId !== undefined) {
+      fields.threadsAccountId = data.threadsAccountId;
+    }
+    const updated = await Post.findOneAndUpdate({
+      _id: id,
+      status: post.status,
+      publishingExecutionId: post.publishingExecutionId ?? null,
+      updatedAt: post.updatedAt,
+    }, { $set: fields }, { new: true, runValidators: true });
+    if (!updated) throw new PostEditConflict();
+    return updated;
   }
 
   /**
@@ -349,6 +366,7 @@ export class PostService {
       {
         _id: postId,
         status: PostStatus.FAILED,
+        publishingNeedsReview: { $ne: true },
         threadsPostId: { $in: [null, ""] },
       },
       {
