@@ -33,9 +33,12 @@ export interface Post {
   postType: PostTypeType | string;
   status: PostStatusType | string;
   imageUrls: string[];
+  videoUrl?: string;
   topic?: string;
   skipAI?: boolean;
   comment?: string;
+  commentStatus?: "NONE" | "PENDING" | "POSTING" | "POSTED" | "FAILED";
+  commentError?: string;
   threadsPostId?: string;
   threadsAccountId?: string;
   scheduledAt?: string | Date;

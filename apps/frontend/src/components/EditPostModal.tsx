@@ -1,18 +1,11 @@
-import type { Post } from "@/types";
-import {
-  AlertCircle,
-  CheckCircle2,
-  X,
-  Plus,
-  Link as LinkIcon,
-  ExternalLink,
-} from "lucide-react";
-import { useState, useMemo } from "react";
-import { Button } from "./ui/button";
-import { Card } from "./ui/card";
-import { TagInput } from "./TagInput";
-import { validateLink, validateLinks } from "@/lib/linkValidation";
+import { useEffect, useId, useState } from "react";
+import { PostType, type Post } from "@/types";
+import { getApiErrorMessage } from "@/lib/api";
+import { validateLink } from "@/lib/linkValidation";
 import type { StoredCredential } from "@/hooks/useCredentials";
+import { TagInput } from "./TagInput";
+import { Button } from "./ui/button";
+import { Modal } from "./ui/dialog";
 
 interface EditPostModalProps {
   post: Post;
@@ -21,388 +14,159 @@ interface EditPostModalProps {
   credentials?: StoredCredential[];
 }
 
-// Sanitize and validate image URLs
-const sanitizeImageUrls = (urls: string[] | undefined): string[] => {
-  if (!Array.isArray(urls)) return [];
-  return urls.filter((url) => typeof url === "string" && url.trim().length > 0);
-};
+const fieldClass = "mt-1 block w-full rounded-md border bg-background p-2 text-sm";
 
-export const EditPostModal: React.FC<EditPostModalProps> = ({
-  post,
-  onClose,
-  onSave,
-  credentials,
-}) => {
+// REQ-POST-001, REQ-UX-004
+export function EditPostModal({ post, onClose, onSave, credentials = [] }: EditPostModalProps) {
+  const id = useId();
+  const initialTopics = post.topic?.split(",").map((tag) => tag.trim()) ?? [];
+  const initialMedia = (post.imageUrls ?? []).filter((url) => url !== post.videoUrl).join("\n");
   const [content, setContent] = useState(post.content);
-  const [topicTags, setTopicTags] = useState<string[]>(
-    post.topic ? post.topic.split(",").map((t) => t.trim()) : []
-  );
-  const [description, setDescription] = useState(post.comment || "");
-  const [selectedAccountId, setSelectedAccountId] = useState<string>(
-    post.threadsAccountId || ""
-  );
-
-  // Link management - validate URLs on load
-  const [links, setLinks] = useState<string[]>(
-    sanitizeImageUrls(post.imageUrls)
-  );
-  const [newLinkUrl, setNewLinkUrl] = useState("");
-  const [linkErrors, setLinkErrors] = useState<Record<number, string>>({});
-
+  const [topicTags, setTopicTags] = useState(initialTopics);
+  const [comment, setComment] = useState(post.comment ?? "");
+  const [media, setMedia] = useState(initialMedia);
+  const [video, setVideo] = useState(post.videoUrl ?? "");
+  const [account, setAccount] = useState(post.threadsAccountId ?? "");
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const isNew = post._id.startsWith("new-");
+  const isDraft = post.status === "DRAFT";
+  const links = [...new Set(media.split("\n").map((url) => url.trim()).filter(Boolean))];
+  const accountName = credentials.find((item) => item.id === account)?.accountName;
+  const dirty = content !== post.content || comment !== (post.comment ?? "") ||
+    media !== initialMedia || video !== (post.videoUrl ?? "") || account !== (post.threadsAccountId ?? "") ||
+    topicTags.join(",") !== initialTopics.join(",");
 
-  // Validate all links
-  const linkValidation = useMemo(() => {
-    return validateLinks(links);
-  }, [links]);
+  useEffect(() => {
+    if (!dirty) return;
+    const guard = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", guard);
+    return () => window.removeEventListener("beforeunload", guard);
+  }, [dirty]);
 
-  const handleValidateLinkUrl = (index: number, url: string) => {
-    const validation = validateLink(url);
-    const newErrors = { ...linkErrors };
+  function close() {
+    if (!saving && (!dirty || window.confirm("Discard unsaved changes to this draft?"))) onClose();
+  }
 
-    if (!validation.valid && validation.error) {
-      newErrors[index] = validation.error;
-    } else {
-      delete newErrors[index];
-    }
-    setLinkErrors(newErrors);
-  };
-
-  const handleAddLink = () => {
-    if (!newLinkUrl.trim()) {
-      setError("Link URL is required");
+  async function save(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const text = content.trim();
+    if (!text) {
+      setError("Enter post content.");
+      document.getElementById(`${id}-content`)?.focus();
       return;
     }
-
-    const validation = validateLink(newLinkUrl);
-    if (!validation.valid) {
-      setError(validation.error || "Invalid URL");
+    if (isDraft && !credentials.some((item) => item.id === account && item.status === "ACTIVE")) {
+      setError("Choose an active Threads account.");
+      document.getElementById(`${id}-account`)?.focus();
       return;
     }
-
-    setLinks([...links, newLinkUrl.trim()]);
-    setNewLinkUrl("");
-    setError(null);
-  };
-
-  const handleUpdateLinkUrl = (index: number, url: string) => {
-    const newLinks = [...links];
-    newLinks[index] = url;
-    setLinks(newLinks);
-    handleValidateLinkUrl(index, url);
-  };
-
-  const handleRemoveLink = (index: number) => {
-    setLinks(links.filter((_, i) => i !== index));
-    const newErrors = { ...linkErrors };
-    delete newErrors[index];
-    setLinkErrors(newErrors);
-  };
-
-  // REQ-POST-001
-  const handleSave = async () => {
-    if (!content.trim()) {
-      setError("Content is required");
-      return;
-    }
-
-    if (!linkValidation.valid && links.length > 0) {
-      setError("Please fix all link validation errors");
+    const invalidLink = links.find((url) => !validateLink(url).valid);
+    if (invalidLink || (video.trim() && !validateLink(video.trim()).valid)) {
+      setError("Use a valid HTTP or HTTPS URL for each media item.");
+      document.getElementById(`${id}-${invalidLink ? "images" : "video"}`)?.focus();
       return;
     }
 
     setSaving(true);
-    setError(null);
-
+    setError("");
+    const postType = video.trim() ? PostType.VIDEO
+      : links.length > 1 ? PostType.CAROUSEL
+      : links.length === 1 ? PostType.IMAGE
+      : PostType.TEXT;
     try {
       await onSave({
-        content: content.trim(),
-        topic: topicTags.length > 0 ? topicTags.join(", ") : undefined,
-        comment: description.trim() || undefined,
+        content: text,
+        topic: topicTags.join(", "),
+        comment: comment.trim(),
         imageUrls: links,
-        threadsAccountId: selectedAccountId || undefined,
+        videoUrl: video.trim(),
+        postType,
+        ...(isDraft && { threadsAccountId: account }),
       });
-      // Success - modal will be closed by parent
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save post");
+      setError(getApiErrorMessage(err, "Could not save the post."));
     } finally {
       setSaving(false);
     }
-  };
+  }
 
   return (
-    <div
-      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
-      onClick={onClose}
+    <Modal
+      title={isNew ? "New Post" : "Edit Post"}
+      description="Write your Threads post and review how its content and first comment will appear."
+      onClose={close}
+      className="max-w-4xl"
+      busy={saving}
     >
-      <Card
-        className="w-full max-w-3xl max-h-[90vh] overflow-y-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="p-6 space-y-4">
-          {/* Header */}
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl font-semibold">Edit Post</h2>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={onClose}
-              className="h-8 w-8 p-0"
-            >
-              <X className="h-4 w-4" />
-            </Button>
-          </div>
-
-          {error && (
-            <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          {/* Content */}
-          <div>
-            <label className="block text-sm font-medium mb-2">
-              Content <span className="text-red-500">*</span>
+      <form onSubmit={save} className="space-y-4">
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <div className="space-y-3">
+            <label className="block text-sm font-medium">
+              Post content
+              <textarea id={`${id}-content`} name="content" rows={5} value={content}
+                maxLength={500} aria-describedby={`${id}-content-count`}
+                className={fieldClass} onChange={(event) => setContent(event.target.value)} />
+              <span id={`${id}-content-count`} className="block text-right text-xs text-muted-foreground">{content.length}/500 characters</span>
             </label>
-            <textarea
-              className="w-full px-3 py-2 border rounded-lg resize-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              rows={6}
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              placeholder="Enter post content..."
-              maxLength={500}
-            />
-            <div className="text-xs text-gray-500 mt-1 text-right">
-              {content.length}/500 characters
-            </div>
-          </div>
-
-          {/* Topic Tags */}
-          <div>
-            <label className="block text-sm font-medium mb-2">Topics</label>
-            <TagInput
-              tags={topicTags}
-              onTagsChange={setTopicTags}
-              placeholder="Add topic (e.g., #technology) and press Enter"
-              maxTags={5}
-            />
-          </div>
-
-          {/* Description */}
-          <div>
-            <label className="block text-sm font-medium mb-2">
-              Description
+            <label className="block text-sm font-medium">
+              First comment
+              <textarea name="comment" rows={2} maxLength={300} value={comment}
+                className={fieldClass} onChange={(event) => setComment(event.target.value)} />
+              <span className="block text-xs font-normal text-muted-foreground">
+                This comment is public. It posts after the main post.
+              </span>
             </label>
-            <textarea
-              className="w-full px-3 py-2 border rounded-lg resize-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Add post description (optional)"
-              maxLength={300}
-            />
-            <div className="text-xs text-gray-500 mt-1 text-right">
-              {description.length}/300 characters
-            </div>
-          </div>
-
-          {/* Account Selector */}
-          {post.status === "DRAFT" && (
-            <div>
-              <label className="block text-sm font-medium mb-2">
-                Threads Account
+            {isDraft && (
+              <label className="block text-sm font-medium">
+                Threads account
+                <select id={`${id}-account`} name="account" value={account} className={fieldClass}
+                  onChange={(event) => setAccount(event.target.value)}>
+                  <option value="">Choose an account</option>
+                  {credentials.map(({ id, accountName, status }) => (
+                    <option key={id} value={id} disabled={status !== "ACTIVE"}>
+                      {accountName}{status === "ACTIVE" ? "" : ` (${status.toLowerCase()})`}
+                    </option>
+                  ))}
+                </select>
               </label>
-              <select
-                value={selectedAccountId}
-                onChange={(e) => setSelectedAccountId(e.target.value)}
-                disabled={!credentials || credentials.length === 0}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              >
-                <option value="">Default Account</option>
-                {credentials?.map((cred) => (
-                  <option key={cred.id} value={cred.id}>
-                    {cred.accountName}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {/* Image Links */}
-          <div>
-            <label className="block text-sm font-medium mb-3">
-              <div className="flex items-center gap-2">
-                <LinkIcon className="h-4 w-4" />
-                Image Links ({links.length})
-              </div>
-            </label>
-
-            {/* Links Summary */}
-            {links.length > 0 && (
-              <div className="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
-                <p className="text-sm font-medium text-blue-900 mb-2">
-                  📋 Links Overview:
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  {links.map((link, index) => {
-                    const isValid = !linkErrors[index];
-                    return (
-                      <a
-                        key={index}
-                        href={link}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={`flex items-center gap-2 px-2 py-1 text-xs rounded transition-colors truncate ${
-                          isValid
-                            ? "bg-green-100 text-green-700 hover:bg-green-200"
-                            : "bg-red-100 text-red-700 hover:bg-red-200"
-                        }`}
-                        title={link}
-                      >
-                        {isValid ? (
-                          <CheckCircle2 className="h-3 w-3 flex-shrink-0" />
-                        ) : (
-                          <AlertCircle className="h-3 w-3 flex-shrink-0" />
-                        )}
-                        <span className="truncate">Link {index + 1}</span>
-                        <ExternalLink className="h-3 w-3 flex-shrink-0" />
-                      </a>
-                    );
-                  })}
-                </div>
-              </div>
             )}
-
-            {/* Existing Links - Detailed View */}
-            <div className="space-y-2 mb-4">
-              {links.map((link, index) => (
-                <div
-                  key={index}
-                  className={`p-3 border rounded-lg transition-colors ${
-                    linkErrors[index]
-                      ? "bg-red-50 border-red-200"
-                      : "bg-green-50 border-green-200"
-                  }`}
-                >
-                  {/* Link Status Badge */}
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-medium px-2 py-1 rounded-full bg-gray-200 text-gray-700">
-                        Link {index + 1}
-                      </span>
-                      {!linkErrors[index] ? (
-                        <span className="flex items-center gap-1 text-xs text-green-700 font-medium">
-                          <CheckCircle2 className="h-3 w-3" />
-                          Valid
-                        </span>
-                      ) : (
-                        <span className="flex items-center gap-1 text-xs text-red-700 font-medium">
-                          <AlertCircle className="h-3 w-3" />
-                          Invalid
-                        </span>
-                      )}
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleRemoveLink(index)}
-                      className="text-red-600 hover:text-red-700 h-8 w-8 p-0"
-                    >
-                      <X className="h-4 w-4" />
-                    </Button>
-                  </div>
-
-                  {/* Link URL Input */}
-                  <div className="space-y-1">
-                    <input
-                      type="url"
-                      value={link}
-                      onChange={(e) =>
-                        handleUpdateLinkUrl(index, e.target.value)
-                      }
-                      className={`w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:border-transparent font-mono text-xs ${
-                        linkErrors[index]
-                          ? "border-red-300 focus:ring-red-500 bg-red-50"
-                          : "border-green-300 focus:ring-green-500 bg-green-50"
-                      }`}
-                      placeholder="https://example.com/image.jpg"
-                    />
-                  </div>
-
-                  {/* Validation Feedback */}
-                  {linkErrors[index] && (
-                    <div className="mt-2 flex items-start gap-2 text-red-700">
-                      <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-                      <span className="text-xs">{linkErrors[index]}</span>
-                    </div>
-                  )}
-                  {!linkErrors[index] && link && (
-                    <div className="mt-2 flex items-start gap-2 text-green-700">
-                      <CheckCircle2 className="h-4 w-4 mt-0.5 flex-shrink-0" />
-                      <span className="text-xs">
-                        URL is valid and accessible
-                      </span>
-                    </div>
-                  )}
-                </div>
-              ))}
+            <div>
+              <label className="text-sm font-medium" htmlFor={`${id}-topics`}>Topics</label>
+              <TagInput inputId={`${id}-topics`} tags={topicTags} onTagsChange={setTopicTags} maxTags={5} />
             </div>
-
-            {/* Add New Link */}
-            <div className="p-3 border-2 border-dashed border-gray-300 rounded-lg space-y-2">
-              <div>
-                <label className="text-xs font-medium text-gray-600 block mb-1">
-                  Add New Link
-                </label>
-                <input
-                  type="url"
-                  value={newLinkUrl}
-                  onChange={(e) => setNewLinkUrl(e.target.value)}
-                  placeholder="https://example.com/image.jpg"
-                  className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && newLinkUrl.trim()) {
-                      e.preventDefault();
-                      handleAddLink();
-                    }
-                  }}
-                />
-              </div>
-
-              <Button
-                onClick={handleAddLink}
-                disabled={!newLinkUrl.trim()}
-                className="w-full"
-                type="button"
-              >
-                <Plus className="h-4 w-4 mr-2" />
-                Add Link
-              </Button>
-            </div>
+            <details className="rounded-md border p-3">
+              <summary className="cursor-pointer text-sm font-medium">Media links{links.length || video ? ` (${links.length + Number(Boolean(video))})` : ""}</summary>
+              <label className="mt-3 block text-sm font-medium">Image URLs
+                <textarea id={`${id}-images`} name="imageUrls" rows={3} value={media}
+                  className={fieldClass} onChange={(event) => setMedia(event.target.value)} />
+                <span className="block text-xs font-normal text-muted-foreground">One URL per line.</span>
+              </label>
+              <label className="mt-2 block text-sm font-medium">Video URL
+                <input id={`${id}-video`} name="videoUrl" type="url" value={video}
+                  className={fieldClass} onChange={(event) => setVideo(event.target.value)} />
+              </label>
+            </details>
           </div>
-
-          {/* Actions */}
-          <div className="flex gap-3 pt-4 border-t">
-            <Button
-              onClick={handleSave}
-              disabled={saving || !content.trim() || (links.length > 0 && !linkValidation.valid)}
-              className="flex-1"
-            >
-              {saving ? "Saving..." : "Save Changes"}
-            </Button>
-            <Button
-              variant="outline"
-              onClick={onClose}
-              disabled={saving}
-              className="flex-1"
-            >
-              Cancel
-            </Button>
-          </div>
+          <section aria-label="Post preview" className="space-y-3 self-start rounded-lg border bg-muted/30 p-4 text-sm">
+            <h3 className="font-medium">Preview</h3>
+            <p className="text-muted-foreground">{accountName ?? "Choose a Threads account"}</p>
+            <p className="whitespace-pre-wrap break-words">{content.trim() || "Your post will appear here."}</p>
+            {(links.length > 0 || video.trim()) && (
+              <p className="text-muted-foreground">{links.length} image links{video.trim() ? " · 1 video" : ""}</p>
+            )}
+            {comment.trim() && <div className="border-t pt-2">
+              <p className="text-xs font-medium text-muted-foreground">First comment</p>
+              <p className="whitespace-pre-wrap break-words">{comment}</p>
+            </div>}
+          </section>
         </div>
-      </Card>
-    </div>
+        {error && <p role="alert" className="rounded border border-red-200 bg-red-50 p-2 text-sm text-red-800">{error}</p>}
+        <div className="flex justify-end gap-2 border-t pt-3">
+          <Button type="button" variant="outline" onClick={close} disabled={saving}>Cancel</Button>
+          <Button type="submit" disabled={saving}>{saving ? "Saving…" : isNew ? "Save Draft" : "Save Changes"}</Button>
+        </div>
+      </form>
+    </Modal>
   );
-};
+}

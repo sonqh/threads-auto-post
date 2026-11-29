@@ -4,6 +4,7 @@ import { Button } from "./ui/button";
 
 interface TagInputProps {
   tags: string[];
+  inputId?: string;
   onTagsChange: (tags: string[]) => void;
   placeholder?: string;
   maxTags?: number;
@@ -11,6 +12,7 @@ interface TagInputProps {
 
 export const TagInput: React.FC<TagInputProps> = ({
   tags,
+  inputId,
   onTagsChange,
   placeholder = "Add tag and press Enter",
   maxTags = 10,
@@ -44,6 +46,8 @@ export const TagInput: React.FC<TagInputProps> = ({
     <div className="space-y-2">
       <div className="flex gap-2">
         <input
+          id={inputId}
+          name="topics"
           type="text"
           value={inputValue}
           onChange={(e) => setInputValue(e.target.value)}
@@ -74,10 +78,11 @@ export const TagInput: React.FC<TagInputProps> = ({
               <span>{tag}</span>
               <button
                 type="button"
+                aria-label={`Remove topic ${tag}`}
                 onClick={() => handleRemoveTag(tag)}
                 className="hover:text-blue-600"
               >
-                <X className="h-3 w-3" />
+                <X aria-hidden="true" className="h-3 w-3" />
               </button>
             </div>
           ))}

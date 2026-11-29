@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
-import { monitoringApi, postsApi } from "../lib/api";
+import { getApiErrorMessage, monitoringApi, postsApi } from "../lib/api";
 
 interface JobRecord {
   id: string;
@@ -273,11 +273,13 @@ const JobDetailsModal: React.FC<JobDetailsModalProps> = ({
   );
 };
 
+// REQ-UX-003
 export const JobMonitoring: React.FC = () => {
   const [health, setHealth] = useState<HealthData | null>(null);
   const [stats, setStats] = useState<StatsData | null>(null);
   const [recentJobs, setRecentJobs] = useState<RecentJobsData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [retrying, setRetrying] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [activeTab, setActiveTab] = useState<
@@ -293,13 +295,14 @@ export const JobMonitoring: React.FC = () => {
       monitoringApi.getRecentJobs(30),
     ])
       .then(([healthData, statsData, jobsData]) => {
+        setLoadError("");
         setHealth(healthData);
         setStats(statsData);
         setRecentJobs(jobsData);
         setLastUpdated(new Date());
       })
       .catch((error: unknown) => {
-        console.error("Failed to fetch monitoring data:", error);
+        setLoadError(getApiErrorMessage(error, "The queue service could not be reached."));
       })
       .finally(() => setLoading(false));
   }, []);
@@ -399,7 +402,7 @@ export const JobMonitoring: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity ml-2">
+        <div className="flex items-center gap-2 ml-2">
           <ChevronRight size={16} className="text-muted-foreground" />
         </div>
       </div>
@@ -413,10 +416,15 @@ export const JobMonitoring: React.FC = () => {
           <CardTitle>Job Queue Control Center</CardTitle>
         </CardHeader>
         <CardContent className="flex items-center justify-center py-12">
-          <div className="text-center text-muted-foreground">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900 mx-auto mb-4"></div>
-            Loading monitoring data...
-          </div>
+          {loadError ? (
+            <div role="alert" className="space-y-2 text-center">
+              <p className="font-medium">Could not load the queue</p>
+              <p className="text-sm text-muted-foreground">{loadError}</p>
+              <Button onClick={fetchMonitoringData} disabled={loading} variant="outline">Try Again</Button>
+            </div>
+          ) : (
+            <p role="status" className="text-muted-foreground">Loading monitoring data…</p>
+          )}
         </CardContent>
       </Card>
     );
@@ -424,6 +432,11 @@ export const JobMonitoring: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {loadError && (
+        <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
+          Showing the last available queue data. {loadError}
+        </div>
+      )}
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
@@ -827,7 +840,7 @@ export const JobMonitoring: React.FC = () => {
                           Attempt {job.attemptsMade}/{job.maxAttempts}
                         </p>
                       </div>
-                      <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity ml-2">
+                      <div className="flex items-center gap-2 ml-2">
                         {postId && (
                           <Button
                             size="sm"

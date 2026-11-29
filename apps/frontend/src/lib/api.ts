@@ -20,6 +20,8 @@ export interface Post {
   threadsPostId?: string;
   postType: "TEXT" | "IMAGE" | "CAROUSEL" | "VIDEO";
   comment?: string;
+  commentStatus?: "NONE" | "PENDING" | "POSTING" | "POSTED" | "FAILED";
+  commentError?: string;
   videoUrl?: string;
   imageUrls: string[];
   mergeLinks?: string;
@@ -348,7 +350,7 @@ export const monitoringApi = {
 };
 
 export const excelApi = {
-  async importExcel(file: File): Promise<{
+  async importExcel(file: File, rows?: number[]): Promise<{
     success: boolean;
     imported: number;
     errors: number;
@@ -357,6 +359,7 @@ export const excelApi = {
   }> {
     const formData = new FormData();
     formData.append("file", file);
+    if (rows) formData.append("rows", JSON.stringify(rows));
     const response = await axios.post(
       `${API_BASE_URL}/excel/import`,
       formData,
@@ -385,6 +388,13 @@ export const excelApi = {
       }>;
     }>;
     totalRows: number;
+    rows: Array<{
+      row: number;
+      content: string;
+      postType?: string;
+      error?: string;
+      duplicateType?: "EXACT" | "CONTENT_ONLY";
+    }>;
   }> {
     const formData = new FormData();
     formData.append("file", file);

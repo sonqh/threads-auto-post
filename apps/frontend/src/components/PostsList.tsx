@@ -4,11 +4,9 @@ import {
   ArrowUp,
   ArrowDown,
   Plus,
-  Users,
-  UserCircle,
-  Star,
+  FileUp,
 } from "lucide-react";
-import React, { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import {
   usePostList,
   useThreadsPublish,
@@ -28,7 +26,6 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "./ui/card";
 import {
   Select,
@@ -44,16 +41,26 @@ import {
   type PostStatusType,
   type ScheduleConfig,
 } from "@/types";
-import { LinksModal } from "./LinksModal";
+import { ExcelImporter } from "./ExcelImporter";
 import { getApiErrorMessage, postsApi } from "../lib/api";
 
-const STATUS_FILTERS = ["" as const, ...Object.values(PostStatus)] as const;
+const STATUS_FILTERS = [
+  { value: "", label: "All Posts" },
+  { value: PostStatus.DRAFT, label: "Drafts" },
+  { value: PostStatus.SCHEDULED, label: "Scheduled" },
+  { value: PostStatus.PUBLISHING, label: "Publishing" },
+  { value: "NEEDS_ATTENTION", label: "Needs Attention" },
+  { value: PostStatus.PUBLISHED, label: "Published" },
+] as const;
+type StatusFilter = PostStatusType | "" | "NEEDS_ATTENTION";
 
-export const PostsList: React.FC = () => {
+// REQ-UX-003
+export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }) {
   const { selectedAccountId, setSelectedAccount } = useAccountContext();
   const {
     posts,
     loading,
+    error: postsError,
     total,
     page,
     limit,
@@ -66,10 +73,9 @@ export const PostsList: React.FC = () => {
   } = usePostList();
   const { publish, schedulePost, cancelSchedule, publishing } =
     useThreadsPublish();
-  const { credentials } = useCredentials();
+  const { credentials, loading: loadingAccounts, error: accountsError, fetchCredentials } = useCredentials();
   // Modal State
-  const [showLinksModal, setShowLinksModal] = useState(false);
-  const [linksModalPost, setLinksModalPost] = useState<Post | null>(null);
+  const [showImporter, setShowImporter] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingPost, setEditingPost] = useState<Post | null>(null);
   const [scheduleTarget, setScheduleTarget] = useState<Post | null>(null);
@@ -96,53 +102,17 @@ export const PostsList: React.FC = () => {
   });
 
   // UI State
-  const [selectedStatus, setSelectedStatus] = useState<PostStatusType | "">(
+  const [selectedStatus, setSelectedStatus] = useState<StatusFilter>(
     () => {
       // Read status from URL on mount
       const params = new URLSearchParams(window.location.search);
       const statusParam = params.get("status");
       return statusParam &&
-        Object.values(PostStatus).includes(statusParam as PostStatusType)
-        ? (statusParam as PostStatusType)
+        (statusParam === "NEEDS_ATTENTION" || Object.values(PostStatus).includes(statusParam as PostStatusType))
+        ? (statusParam as StatusFilter)
         : "";
     },
   );
-
-  // Calculate post counts per account for quick switcher
-  const [postCountsByAccount, setPostCountsByAccount] = useState<
-    Record<string, number>
-  >({});
-
-  // Fetch post counts for each account
-  useEffect(() => {
-    const fetchPostCounts = async () => {
-      const counts: Record<string, number> = {};
-
-      // Get count for "All Accounts"
-      const allResult = await postsApi.getPosts({ limit: 0 });
-      counts["all"] = allResult.total;
-
-      // Get count for each specific account
-      for (const cred of credentials) {
-        try {
-          const result = await postsApi.getPosts({
-            accountId: cred.id,
-            limit: 0,
-          });
-          counts[cred.id] = result.total;
-        } catch (error) {
-          console.error(`Failed to get count for ${cred.id}`, error);
-          counts[cred.id] = 0;
-        }
-      }
-
-      setPostCountsByAccount(counts);
-    };
-
-    if (credentials.length > 0) {
-      fetchPostCounts();
-    }
-  }, [credentials, selectedStatus, page]); // Refresh counts when status or page changes
 
   const handleAccountChange = (accountId: string) => {
     if (accountId !== selectedAccountId) {
@@ -507,20 +477,18 @@ export const PostsList: React.FC = () => {
       status: PostStatus.DRAFT,
       postType: PostType.TEXT,
       imageUrls: [],
-      threadsAccountId: selectedAccountId || undefined,
+      threadsAccountId: activeAccounts.find((account) => account.id === selectedAccountId)?.id ??
+        activeAccounts.find((account) => account.isDefault)?.id,
     });
     setShowEditModal(true);
-  }, [selectedAccountId]);
+  }, [activeAccounts, selectedAccountId]);
 
   const handleSavePost = useCallback(
     async (updatedPost: Partial<Post>) => {
       if (!editingPost) return;
 
       if (editingPost._id.startsWith("new-")) {
-        await createPost({
-          ...updatedPost,
-          postType: editingPost.postType,
-        });
+        await createPost(updatedPost);
       } else {
         // Existing post - update
         await updatePost(editingPost._id, updatedPost);
@@ -635,113 +603,35 @@ export const PostsList: React.FC = () => {
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <CardTitle>Posts</CardTitle>
-            <CardDescription>
-              Manage your Threads posts ({total} total)
-            </CardDescription>
+            <h1 className="text-2xl font-semibold tracking-tight">Posts</h1>
+            <CardDescription>{total} {total === 1 ? "post" : "posts"}</CardDescription>
           </div>
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              onClick={handleNewPost}
-              disabled={!selectedAccountId || credentials.length === 0}
-              title={
-                !selectedAccountId
-                  ? "Please select a specific account to create a new post"
-                  : credentials.length === 0
-                    ? "No accounts available"
-                    : "Create new post"
-              }
-            >
-              <Plus className="h-4 w-4 mr-2" />
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={handleNewPost} disabled={activeAccounts.length === 0}>
+              <Plus aria-hidden="true" className="mr-1.5 size-4" />
               New Post
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={exportToCSV}
-              disabled={posts.length === 0}
-            >
-              <Download className="h-4 w-4 mr-2" />
+            <Button size="sm" variant="outline" onClick={() => setShowImporter(true)}>
+              <FileUp aria-hidden="true" className="mr-1.5 size-4" />
+              Import Excel
+            </Button>
+            <Button size="sm" variant="outline" onClick={exportToCSV} disabled={!posts.length}>
+              <Download aria-hidden="true" className="mr-1.5 size-4" />
               Export
             </Button>
           </div>
         </div>
-
-        {/* Status Filter Tabs */}
-        <div className="flex gap-2 mt-4 flex-wrap">
-          {STATUS_FILTERS.map((status) => (
-            <Button
-              key={status || "all"}
-              variant={selectedStatus === status ? "default" : "outline"}
-              size="sm"
-              onClick={() => { setSelectedPosts(new Set()); setSelectedStatus(status); }}
-            >
-              {status || "All"}
+        <div className="mt-4 flex flex-wrap gap-2" aria-label="Filter by post status">
+          {STATUS_FILTERS.map(({ value, label }) => (
+            <Button key={value} aria-pressed={selectedStatus === value}
+              variant={selectedStatus === value ? "default" : "outline"} size="sm"
+              onClick={() => { setSelectedPosts(new Set()); setSelectedStatus(value); }}>
+              {label}
             </Button>
           ))}
         </div>
-
-        {/* Quick Account Switcher */}
-        {credentials.length > 1 && (
-          <div className="mt-4 pb-4 border-b">
-            <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-thin">
-              {/* All Accounts Button */}
-              <Button
-                variant={!selectedAccountId ? "default" : "outline"}
-                size="sm"
-                className="flex items-center gap-2 whitespace-nowrap"
-                onClick={() => handleAccountChange("")}
-              >
-                <Users className="h-4 w-4" />
-                All
-                {postCountsByAccount["all"] !== undefined && (
-                  <span
-                    className={`ml-1 px-2 py-0.5 rounded-full text-xs ${
-                      !selectedAccountId
-                        ? "bg-white text-blue-600"
-                        : "bg-gray-100 text-gray-600"
-                    }`}
-                  >
-                    {postCountsByAccount["all"]}
-                  </span>
-                )}
-              </Button>
-
-              {/* Individual Account Tabs */}
-              {credentials.map((account) => (
-                <Button
-                  key={account.id}
-                  variant={
-                    selectedAccountId === account.id ? "default" : "outline"
-                  }
-                  size="sm"
-                  className="flex items-center gap-2 whitespace-nowrap"
-                  onClick={() => handleAccountChange(account.id)}
-                >
-                  <UserCircle className="h-4 w-4" />
-                  {account.accountName || account.threadsUserId}
-                  {postCountsByAccount[account.id] !== undefined && (
-                    <span
-                      className={`ml-1 px-2 py-0.5 rounded-full text-xs ${
-                        selectedAccountId === account.id
-                          ? "bg-white text-blue-600"
-                          : "bg-gray-100 text-gray-600"
-                      }`}
-                    >
-                      {postCountsByAccount[account.id]}
-                    </span>
-                  )}
-                  {account.isDefault && (
-                    <Star className="h-3 w-3 fill-yellow-400 text-yellow-400 ml-1" />
-                  )}
-                </Button>
-              ))}
-            </div>
-          </div>
-        )}
 
         {/* Account & Type Filters */}
         <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -754,7 +644,7 @@ export const PostsList: React.FC = () => {
                 handleAccountChange(id === "all-accounts" ? "" : id)
               }
             >
-              <SelectTrigger>
+              <SelectTrigger aria-label="Filter by Threads account">
                 <SelectValue placeholder="Select an account..." />
               </SelectTrigger>
               <SelectContent>
@@ -779,7 +669,7 @@ export const PostsList: React.FC = () => {
                 setPostTypeFilter(type === "all-types" ? "" : type);
               }}
             >
-              <SelectTrigger>
+              <SelectTrigger aria-label="Filter by post type">
                 <SelectValue placeholder="All Types" />
               </SelectTrigger>
               <SelectContent>
@@ -797,28 +687,34 @@ export const PostsList: React.FC = () => {
 
       <CardContent className="space-y-4">
         {actionNotice && <p role="status" className="rounded-md border bg-muted/50 p-3 text-sm">{actionNotice}</p>}
-        {credentials.length === 0 ? (
-          <div className="text-center py-12">
-            <div className="text-muted-foreground mb-4">
-              <p className="text-lg font-medium">No accounts available</p>
-              <p className="text-sm mt-2">
-                Add a Threads account in the Settings to manage your posts
-              </p>
-            </div>
+        {loadingAccounts ? (
+          <p role="status" className="py-10 text-center text-sm text-muted-foreground">Loading Threads accounts…</p>
+        ) : accountsError ? (
+          <div role="alert" className="rounded-lg border border-red-200 p-4">
+            <p className="font-medium">Could not load Threads accounts</p>
+            <p className="mb-2 text-sm">{accountsError}</p>
+            <Button variant="outline" onClick={() => void fetchCredentials()}>Try Again</Button>
           </div>
-        ) : loading && page === 0 ? (
-          <div className="text-center py-12 text-muted-foreground">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900 mx-auto mb-4"></div>
-            Loading posts...
+        ) : credentials.length === 0 ? (
+          <div className="space-y-3 py-10 text-center">
+            <h2 className="font-medium">Connect your first Threads account</h2>
+            <p className="text-sm text-muted-foreground">Connect an account to start scheduling posts.</p>
+            <Button onClick={onConnectAccount}>Connect Threads Account</Button>
+          </div>
+        ) : loading ? (
+          <p role="status" className="py-10 text-center text-sm text-muted-foreground">Loading posts…</p>
+        ) : postsError ? (
+          <div role="alert" className="rounded-lg border border-red-200 p-4">
+            <p className="font-medium">Could not load posts</p>
+            <p className="mb-2 text-sm">{postsError}</p>
+            <Button variant="outline" onClick={() => void fetchPosts(selectedStatus || undefined, page, undefined, selectedAccountId || undefined)}>
+              Try Again
+            </Button>
           </div>
         ) : posts.length === 0 ? (
-          <div className="text-center py-12 text-muted-foreground">
-            <p>No posts found</p>
-            {selectedStatus && (
-              <p className="text-sm mt-2">
-                Try changing the filter or create a new post
-              </p>
-            )}
+          <div className="space-y-2 py-10 text-center">
+            <p className="font-medium">No posts found</p>
+            <p className="text-sm text-muted-foreground">{selectedStatus ? "Try a different filter." : "Create a draft or import a workbook."}</p>
           </div>
         ) : (
           <>
@@ -837,7 +733,7 @@ export const PostsList: React.FC = () => {
             />
 
             {/* Sorting Controls */}
-            <div className="flex items-center gap-2 text-sm">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-muted-foreground">Sort by:</span>
               <Button
                 variant={sortBy === "createdAt" ? "default" : "outline"}
@@ -912,20 +808,13 @@ export const PostsList: React.FC = () => {
           </>
         )}
 
-        {/* Links Modal - Legacy, can be removed if not used */}
-        {showLinksModal && linksModalPost && (
-          <LinksModal
-            post={linksModalPost}
-            onClose={() => {
-              setShowLinksModal(false);
-              setLinksModalPost(null);
-            }}
-            onSave={(links) => {
-              console.log("Save links:", links);
-              setShowLinksModal(false);
-              setLinksModalPost(null);
-            }}
-          />
+        {showImporter && (
+          <ExcelImporter onClose={() => setShowImporter(false)}
+            onImportComplete={async () => {
+              handleAccountChange("");
+              setSelectedStatus(PostStatus.DRAFT);
+              await fetchPosts(PostStatus.DRAFT);
+            }} />
         )}
 
         {/* Edit Post Modal */}
@@ -987,4 +876,4 @@ export const PostsList: React.FC = () => {
       </CardContent>
     </Card>
   );
-};
+}

@@ -1,4 +1,3 @@
-import { format } from "date-fns";
 import {
   Calendar,
   Edit2,
@@ -44,6 +43,7 @@ interface PostRowProps {
   credentials?: StoredCredential[];
 }
 
+// REQ-UX-003, REQ-UX-004
 export const PostRow: React.FC<PostRowProps> = ({
   post,
   selected,
@@ -61,12 +61,12 @@ export const PostRow: React.FC<PostRowProps> = ({
 }) => {
   const [showRecoveryModal, setShowRecoveryModal] = useState(false);
   const [publishingElapsed, setPublishingElapsed] = useState<number>();
-  const isStuckPublishing = (publishingElapsed ?? 0) > 120;
+  const isStuckPublishing = post.status === "PUBLISHING" && (publishingElapsed ?? 0) > 120;
 
   // Enhanced status badge with modern design
   const getStatusBadge = (status: PostStatusType): string => {
     const baseClasses =
-      "px-3 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-all";
+      "px-3 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1.5";
 
     switch (status) {
       case "DRAFT":
@@ -74,7 +74,7 @@ export const PostRow: React.FC<PostRowProps> = ({
       case "SCHEDULED":
         return `${baseClasses} bg-blue-50 text-blue-700 border border-blue-200`;
       case "PUBLISHING":
-        return `${baseClasses} bg-yellow-50 text-yellow-700 border border-yellow-200 animate-pulse`;
+        return `${baseClasses} bg-yellow-50 text-yellow-700 border border-yellow-200 motion-safe:animate-pulse`;
       case "PUBLISHED":
         return `${baseClasses} bg-green-50 text-green-700 border border-green-200`;
       case "FAILED":
@@ -121,7 +121,7 @@ export const PostRow: React.FC<PostRowProps> = ({
     }
 
     // Fallback to first account if no default found
-    return credentials[0]?.accountName || "No Account";
+    return "Unassigned";
   };
 
   const canPublish = post.status === "DRAFT";
@@ -141,8 +141,8 @@ export const PostRow: React.FC<PostRowProps> = ({
       }
     };
 
+    if (post.status !== "PUBLISHING") return;
     checkStuckStatus();
-    // Recheck every 10 seconds to keep status updated
     const interval = setInterval(checkStuckStatus, 10000);
 
     return () => clearInterval(interval);
@@ -161,17 +161,18 @@ export const PostRow: React.FC<PostRowProps> = ({
 
   return (
     <>
-      <TableRowComponent>
-        <TableCell className="sticky left-0 z-10 bg-white shadow-[2px_0_4px_rgba(0,0,0,0.05)]">
+      <TableRowComponent className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 rounded-lg border p-3 lg:table-row lg:rounded-none lg:border-x-0 lg:border-t-0 lg:p-0">
+        <TableCell className="row-start-1 p-0 pt-0.5 lg:sticky lg:left-0 lg:z-10 lg:bg-white lg:p-4">
           <Checkbox
+            aria-label={`Select post: ${post.content.slice(0, 50)}`}
             checked={selected}
             onCheckedChange={() => onSelect(post._id)}
           />
         </TableCell>
 
-        <TableCell>
+        <TableCell className="col-start-2 row-start-1 min-w-0 p-0 lg:p-4">
           <div>
-            <p className="text-sm font-medium line-clamp-2 max-w-xs">
+            <p className="line-clamp-2 break-words text-sm font-medium lg:max-w-xs">
               {post.content.length > 100
                 ? `${post.content.substring(0, 100)}...`
                 : post.content}
@@ -185,11 +186,11 @@ export const PostRow: React.FC<PostRowProps> = ({
           </div>
         </TableCell>
 
-        <TableCell>
+        <TableCell className="col-start-2 p-0 lg:p-4">
           {/* Compact Status Badge */}
           <div className="flex items-center gap-2">
             <span className={getStatusBadge(post.status as PostStatusType)}>
-              <span className="text-sm">
+              <span aria-hidden="true" className="text-sm">
                 {getStatusIcon(post.status as PostStatusType)}
               </span>
               <span>{post.status}</span>
@@ -215,16 +216,6 @@ export const PostRow: React.FC<PostRowProps> = ({
               </div>
             )}
 
-            {/* Compact Error Indicator (Failed only) */}
-            {post.status === "FAILED" && post.error && (
-              <div
-                title={post.error}
-                className="w-5 h-5 rounded-full bg-red-100 flex items-center justify-center cursor-help border border-red-300"
-              >
-                <span className="text-xs font-bold text-red-600">!</span>
-              </div>
-            )}
-
             {/* Stuck Warning (compact) */}
             {isStuckPublishing && (
               <span className="text-xs bg-red-50 text-red-700 px-1.5 py-0.5 rounded border border-red-200 font-semibold">
@@ -232,19 +223,28 @@ export const PostRow: React.FC<PostRowProps> = ({
               </span>
             )}
           </div>
+          {post.status === "FAILED" && post.error && (
+            <p className="mt-1 break-words text-xs text-red-700">{post.error}</p>
+          )}
+          {post.commentStatus === "FAILED" && (
+            <p className="mt-1 break-words text-xs text-amber-800">
+              Comment failed{post.commentError ? `: ${post.commentError}` : ""}
+            </p>
+          )}
         </TableCell>
 
-        <TableCell>
+        <TableCell className="hidden lg:table-cell">
           <span className="text-sm text-gray-600">{post.postType}</span>
         </TableCell>
 
-        <TableCell>
-          <span className="text-sm font-medium text-blue-700 bg-blue-50 px-2 py-1 rounded">
+        <TableCell className="col-start-2 p-0 lg:p-4">
+          <span className="mr-1 text-xs text-muted-foreground lg:sr-only">Account</span>
+          <span className="break-words text-sm font-medium text-blue-700 bg-blue-50 px-2 py-1 rounded">
             {getAccountName()}
           </span>
         </TableCell>
 
-        <TableCell>
+        <TableCell className="hidden lg:table-cell">
           {post.imageUrls && post.imageUrls.length > 0 ? (
             <span className="text-sm text-gray-700 font-medium">
               {post.imageUrls.length}{" "}
@@ -255,7 +255,7 @@ export const PostRow: React.FC<PostRowProps> = ({
           )}
         </TableCell>
 
-        <TableCell>
+        <TableCell className="hidden lg:table-cell">
           {post.comment ? (
             <p
               className="text-xs text-gray-600 line-clamp-2 max-w-[150px]"
@@ -268,27 +268,34 @@ export const PostRow: React.FC<PostRowProps> = ({
           )}
         </TableCell>
 
-        <TableCell>
+        <TableCell className="col-start-2 p-0 lg:p-4">
+          <span className="mr-1 text-xs text-muted-foreground lg:sr-only">Scheduled</span>
           {post.scheduledAt ? (
             <span className="text-sm text-gray-600">
-              {format(new Date(post.scheduledAt), "MMM dd, HH:mm")}
+              {new Intl.DateTimeFormat(undefined, {
+                dateStyle: "medium",
+                timeStyle: "short",
+                timeZone: post.scheduleConfig?.timeZone,
+              }).format(new Date(post.scheduledAt))}
+              {post.scheduleConfig?.timeZone ? ` · ${post.scheduleConfig.timeZone}` : ""}
             </span>
           ) : (
             <span className="text-sm text-gray-400">-</span>
           )}
         </TableCell>
 
-        <TableCell>
+        <TableCell className="hidden lg:table-cell">
           <span className="text-sm text-gray-600">{post.topic || "-"}</span>
         </TableCell>
 
-        <TableCell className="text-right sticky right-0 z-10 bg-white shadow-[-2px_0_4px_rgba(0,0,0,0.05)]">
-          <div className="flex gap-1 justify-end">
+        <TableCell className="col-span-2 border-t p-0 pt-2 text-right lg:sticky lg:right-0 lg:z-10 lg:border-0 lg:bg-white lg:p-4">
+          <div className="flex flex-wrap justify-end gap-1">
             <Button
               variant="ghost"
               size="sm"
+              aria-label="Edit post"
               onClick={() => onEdit(post)}
-              className="h-8 w-8 p-0"
+              className="size-10 p-0 lg:size-8"
             >
               <Edit2 className="h-4 w-4" />
             </Button>
@@ -300,8 +307,8 @@ export const PostRow: React.FC<PostRowProps> = ({
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="h-8 w-8 p-0"
-                    title="More actions"
+                    className="size-10 p-0 lg:size-8"
+                    aria-label="More post actions"
                   >
                     <MoreVertical className="h-4 w-4" />
                   </Button>
@@ -343,8 +350,8 @@ export const PostRow: React.FC<PostRowProps> = ({
                 variant="ghost"
                 size="sm"
                 onClick={handleOpenRecoveryModal}
-                className="h-8 w-8 p-0 text-yellow-600 hover:text-yellow-700"
-                title="Check and recover stuck publishing post"
+                className="size-10 p-0 lg:size-8 text-yellow-600 hover:text-yellow-700"
+                aria-label="Check and recover a stuck post"
               >
                 <Zap className="h-4 w-4" />
               </Button>
@@ -354,9 +361,10 @@ export const PostRow: React.FC<PostRowProps> = ({
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => onPublish(post._id)}
+                aria-label="Publish now"
+              onClick={() => onPublish(post._id)}
                 disabled={publishing}
-                className="h-8 w-8 p-0"
+                className="size-10 p-0 lg:size-8"
               >
                 <Play className="h-4 w-4" />
               </Button>
@@ -366,8 +374,9 @@ export const PostRow: React.FC<PostRowProps> = ({
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => onSchedule(post._id)}
-                className="h-8 w-8 p-0"
+                aria-label="Schedule post"
+              onClick={() => onSchedule(post._id)}
+                className="size-10 p-0 lg:size-8"
               >
                 <Calendar className="h-4 w-4" />
               </Button>
@@ -377,8 +386,9 @@ export const PostRow: React.FC<PostRowProps> = ({
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => onCancel(post._id)}
-                className="h-8 w-8 p-0"
+                aria-label="Cancel schedule"
+              onClick={() => onCancel(post._id)}
+                className="size-10 p-0 lg:size-8"
               >
                 <Square className="h-4 w-4" />
               </Button>
@@ -387,8 +397,9 @@ export const PostRow: React.FC<PostRowProps> = ({
             <Button
               variant="ghost"
               size="sm"
+              aria-label="Delete post"
               onClick={() => onDelete(post._id)}
-              className="h-8 w-8 p-0 text-red-600 hover:text-red-700"
+              className="size-10 p-0 lg:size-8 text-red-600 hover:text-red-700"
             >
               <Trash2 className="h-4 w-4" />
             </Button>

@@ -45,7 +45,13 @@ router.post("/import", upload.single("file"), async (req, res) => {
     }
 
     const buffer = req.file.buffer;
-    const result = await excelService.importExcel(buffer);
+    const selection: unknown = typeof req.body.rows === "string" ? JSON.parse(req.body.rows) : undefined;
+    if (selection !== undefined &&
+        (!Array.isArray(selection) || selection.length === 0 ||
+         !selection.every((row: unknown) => typeof row === "number" && Number.isInteger(row) && row >= 2))) {
+      return res.status(400).json({ error: "Select valid rows from the import preview." });
+    }
+    const result = await excelService.importExcel(buffer, selection);
 
     res.json(result);
   } catch (error: unknown) {

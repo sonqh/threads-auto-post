@@ -48,7 +48,9 @@ export class PostService {
   }): Promise<{ posts: IPost[]; total: number }> {
     const query: Record<string, any> = {};
 
-    if (filters?.status) {
+    if (filters?.status === "NEEDS_ATTENTION") {
+      query.$or = [{ status: PostStatus.FAILED }, { commentStatus: CommentStatus.FAILED }];
+    } else if (filters?.status) {
       query.status = filters.status;
     }
     if (filters?.postType) {
@@ -864,7 +866,7 @@ export class PostService {
     // Media posts need at least one image/video
     if (
       post.postType !== PostType.TEXT &&
-      (!post.imageUrls || post.imageUrls.length === 0)
+      (!post.imageUrls || post.imageUrls.length === 0) && !post.videoUrl
     ) {
       throw new Error(
         `${post.postType} posts require at least one image/video URL`,

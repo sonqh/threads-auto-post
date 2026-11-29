@@ -55,8 +55,13 @@ export const PostsTable = ({
 
   return (
     <div className="overflow-x-auto relative">
-      <Table>
-        <TableHeader>
+      <div className="mb-2 flex items-center gap-2 lg:hidden">
+        <Checkbox id="select-visible-posts" checked={allSelected || (selectedIds.size > 0 ? "indeterminate" : false)}
+          onCheckedChange={(checked) => onSelectAll(checked === true)} />
+        <label htmlFor="select-visible-posts" className="text-sm">Select all visible posts</label>
+      </div>
+      <Table className="block lg:table">
+        <TableHeader className="hidden lg:table-header-group">
           <TableRowComponent>
             <TableHead className="w-12 sticky left-0 z-20 bg-white shadow-[2px_0_4px_rgba(0,0,0,0.05)]">
               <Checkbox
@@ -65,7 +70,7 @@ export const PostsTable = ({
                 onCheckedChange={(checked) => onSelectAll(checked === true)}
               />
             </TableHead>
-            <TableHead className="min-w-[300px] max-w-[500px]">
+            <TableHead className="min-w-[180px] max-w-[400px]">
               Content
             </TableHead>
             <TableHead>Status</TableHead>
@@ -80,7 +85,7 @@ export const PostsTable = ({
             </TableHead>
           </TableRowComponent>
         </TableHeader>
-        <TableBody>
+        <TableBody className="grid gap-3 lg:table-row-group">
           {posts.map((post) => (
             <PostRow
               key={post._id}

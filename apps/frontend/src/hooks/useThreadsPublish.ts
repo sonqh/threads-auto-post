@@ -15,7 +15,7 @@ export const useThreadsPublish = () => {
 
       if (
         post.postType !== "TEXT" &&
-        (!post.imageUrls || post.imageUrls.length === 0)
+        (!post.imageUrls || post.imageUrls.length === 0) && !post.videoUrl
       ) {
         throw new Error(
           `${post.postType} posts require at least one image or video URL`
