@@ -92,6 +92,23 @@ export class ThreadsAdapter extends BasePlatformAdapter {
     return parts.length > 0 ? parts : [text];
   }
 
+  // REQ-PUB-001
+  async createPostContainer(data: PublishPostData): Promise<string> {
+    if (!this.userId || !this.accessToken) throw new Error("Threads credentials are missing");
+    if (data.videoUrl) return this.createVideoContainer(data.content, data.videoUrl);
+    if (data.mediaUrls && data.mediaUrls.length > 1) {
+      return this.createCarouselContainer(data.content, data.mediaUrls);
+    }
+    if (data.mediaUrls?.length === 1) {
+      return this.createImageContainer(data.content, data.mediaUrls[0]);
+    }
+    return this.createTextContainer(data.content);
+  }
+
+  sendContainerOnce(containerId: string): Promise<string> {
+    return this.publishContainer(containerId, 1);
+  }
+
   async publishPost(data: PublishPostData): Promise<PublishResult> {
     let commentResult: CommentPublishResult | undefined;
 
@@ -115,51 +132,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
         };
       }
 
-      // Step 1: Determine post type and create media containers
-      let containerId: string;
-
-      if (data.videoUrl) {
-        // ✅ PHASE 2: Report progress
-        data.progressCallback?.("Creating video container...");
-        log.debug("Creating video container");
-        // Video post
-        containerId = await this.createVideoContainer(
-          data.content,
-          data.videoUrl
-        );
-        log.debug(` Video container created: ${containerId}`);
-      } else if (data.mediaUrls && data.mediaUrls.length > 1) {
-        // ✅ PHASE 2: Report progress
-        data.progressCallback?.(
-          `Creating carousel with ${data.mediaUrls.length} images...`
-        );
-        log.debug(
-          `Creating carousel container with ${data.mediaUrls.length} images`
-        );
-        // Carousel post
-        containerId = await this.createCarouselContainer(
-          data.content,
-          data.mediaUrls
-        );
-        log.debug(` Carousel container created: ${containerId}`);
-      } else if (data.mediaUrls && data.mediaUrls.length === 1) {
-        // ✅ PHASE 2: Report progress
-        data.progressCallback?.("Creating image container...");
-        log.debug(`Creating image container`);
-        // Single image post
-        containerId = await this.createImageContainer(
-          data.content,
-          data.mediaUrls[0]
-        );
-        log.debug(` Image container created: ${containerId}`);
-      } else {
-        // ✅ PHASE 2: Report progress
-        data.progressCallback?.("Creating text post...");
-        log.debug("Creating text-only container");
-        // Text-only post
-        containerId = await this.createTextContainer(data.content);
-        log.debug(` Text container created: ${containerId}`);
-      }
+      const containerId = await this.createPostContainer(data);
 
       // Step 2: Publish the container
       // ✅ PHASE 2: Report progress
@@ -585,7 +558,8 @@ export class ThreadsAdapter extends BasePlatformAdapter {
 
         const response = await axios.post(
           `${this.baseUrl}/${this.userId}/threads_publish`,
-          payload
+          payload,
+          { timeout: 30_000 }
         );
 
         log.info(` Container published`, {
@@ -651,6 +625,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
       const response = await axios.get(
         `${this.baseUrl}/${containerId}`,
         {
+          timeout: 15_000,
           params: {
             fields: "status,error_message",
             access_token: this.accessToken,

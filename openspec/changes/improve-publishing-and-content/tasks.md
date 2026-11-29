@@ -7,7 +7,7 @@
 
 ## 1. Publishing workflow
 
-- [ ] 1.1 Persist and atomically claim publishing executions. Cover duplicate enqueue, lost enqueue, and ambiguous Meta responses with a fake Threads API. [REQ-PUB-001] Verify: `npm run build -w apps/backend && npm run test:integration:isolated`
+- [x] 1.1 Persist and atomically claim publishing executions. Cover duplicate enqueue, lost enqueue, and ambiguous Meta responses with a fake Threads API. [REQ-PUB-001] Verify: `npm run build -w apps/backend && npm run test:integration:isolated`
 - [ ] 1.2 Move Publish Now and both schedulers to the execution path. Verify existing queue payloads, cancellation before dispatch, and repeated schedule occurrences. Update the frontend for the accepted response and account errors. [REQ-PUB-001] Verify: `npm run build --workspaces && npm run lint -w apps/frontend && npm run test:integration:isolated`
 - [ ] 1.3 Persist per-part comment progress and display independent comment recovery. Verify that retry resumes from the last confirmed part on the original platform post. [REQ-PUB-002] Verify: `npm run build --workspaces && npm run lint -w apps/frontend && npm run test:integration:isolated`
 
