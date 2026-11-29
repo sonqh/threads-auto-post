@@ -347,7 +347,7 @@ export const SchedulerModal: React.FC<SchedulerModalProps> = ({
     // When user selects 7:18 PM PST, this becomes 2:18 AM UTC next day
     const isoDateTime = localDate.toISOString();
 
-    console.log("📅 Schedule Debug:");
+    console.log("Schedule Debug:");
     console.log(`   Selected date: ${scheduledAt}`);
     console.log(`   Selected time: ${time} (your local time)`);
     console.log(`   Local Date object: ${localDate.toString()}`);
@@ -381,7 +381,7 @@ export const SchedulerModal: React.FC<SchedulerModalProps> = ({
       }
     }
 
-    console.log("📤 Sending config to API:", config);
+    console.log("Sending config to API:", config);
     onSchedule(config);
   };
 

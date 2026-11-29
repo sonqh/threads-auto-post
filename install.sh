@@ -1,6 +1,6 @@
 #!/bin/bash
 
-echo "🚀 Installing Threads Post Scheduler POC..."
+echo "Installing Threads Post Scheduler POC..."
 echo ""
 
 # Check for Node.js
@@ -20,19 +20,19 @@ fi
 
 # Install root dependencies
 echo ""
-echo "📦 Installing root dependencies..."
+echo "Installing root dependencies..."
 npm install
 
 # Install backend dependencies
 echo ""
-echo "📦 Installing backend dependencies..."
+echo "Installing backend dependencies..."
 cd apps/backend
 npm install
 cd ../..
 
 # Install frontend dependencies
 echo ""
-echo "📦 Installing frontend dependencies..."
+echo "Installing frontend dependencies..."
 cd apps/frontend
 npm install
 cd ../..
@@ -89,4 +89,4 @@ echo ""
 echo "Or use Turbopack to run all at once:"
 echo "   npm run dev"
 echo ""
-echo "📖 See SETUP.md for detailed instructions"
+echo "See SETUP.md for detailed instructions"

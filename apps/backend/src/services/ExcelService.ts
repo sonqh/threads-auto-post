@@ -281,7 +281,7 @@ export class ExcelService {
       posts.forEach((p, idx) => {
         console.log(`Post ${idx} comment:`, p.comment, typeof p.comment);
         if (p.comment && typeof p.comment === "object") {
-          console.error(`❌ Post ${idx} has object comment!`, JSON.stringify(p.comment));
+          console.error(`Post ${idx} has object comment!`, JSON.stringify(p.comment));
         }
       });
       console.log("=== END RESULT CHECK ===\n");
@@ -329,7 +329,7 @@ export class ExcelService {
 
       if (extracted && typeof extracted === "string") {
         comment = extracted.trim();
-        console.log("✓ Set comment to extracted value:", comment);
+        console.log("Set comment to extracted value:", comment);
       } else if (extracted === null && commentRaw) {
         // extractCellValue returned null, meaning it couldn't parse the object
         // DO NOT use commentRaw directly - just skip this comment

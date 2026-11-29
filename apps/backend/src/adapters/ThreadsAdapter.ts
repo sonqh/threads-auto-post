@@ -96,7 +96,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
     let commentResult: CommentPublishResult | undefined;
 
     try {
-      log.info("🚀 Starting publishPost", {
+      log.info("Starting publishPost", {
         hasComment: !!data.comment,
         skipComment: data.skipComment || false,
         hasVideoUrl: !!data.videoUrl,
@@ -121,7 +121,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
       if (data.videoUrl) {
         // ✅ PHASE 2: Report progress
         data.progressCallback?.("Creating video container...");
-        log.debug("📹 Creating video container");
+        log.debug("Creating video container");
         // Video post
         containerId = await this.createVideoContainer(
           data.content,
@@ -134,7 +134,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
           `Creating carousel with ${data.mediaUrls.length} images...`
         );
         log.debug(
-          `🎠 Creating carousel container with ${data.mediaUrls.length} images`
+          `Creating carousel container with ${data.mediaUrls.length} images`
         );
         // Carousel post
         containerId = await this.createCarouselContainer(
@@ -145,7 +145,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
       } else if (data.mediaUrls && data.mediaUrls.length === 1) {
         // ✅ PHASE 2: Report progress
         data.progressCallback?.("Creating image container...");
-        log.debug(`🖼️ Creating image container`);
+        log.debug(`Creating image container`);
         // Single image post
         containerId = await this.createImageContainer(
           data.content,
@@ -169,16 +169,16 @@ export class ThreadsAdapter extends BasePlatformAdapter {
       await this.waitForContainerStatus(containerId);
       
       data.progressCallback?.("Publishing to Threads API...");
-      log.info(`📤 Publishing container ${containerId}`);
+      log.info(`Publishing container ${containerId}`);
       const postId = await this.publishContainer(containerId);
-      log.thread(`🧵 Post published successfully with ID: ${postId}`);
+      log.thread(`Post published successfully with ID: ${postId}`);
 
       // Step 3: Handle comments (unless skipComment is true)
       // Comment failures should NOT fail the entire post - track separately
       if (data.comment && !data.skipComment) {
         // ✅ PHASE 2: Report progress
         data.progressCallback?.("Creating comment...");
-        log.info("💬 Publishing comment separately from post...");
+        log.info("Publishing comment separately from post...");
         commentResult = await this.publishComment(postId, data.comment);
 
         if (!commentResult.success) {
@@ -200,19 +200,16 @@ export class ThreadsAdapter extends BasePlatformAdapter {
         errorMessage: error.message,
       });
 
-      // Enhanced error logging with full details
       if (axios.isAxiosError(error)) {
-        log.error("🔴 Threads API error", {
+        log.error("Threads API error", {
           status: error.response?.status,
           statusText: error.response?.statusText,
-          errorData: error.response?.data,
           errorMessage: error.response?.data?.error?.message,
           errorCode: error.response?.data?.error?.code,
           errorType: error.response?.data?.error?.type,
           errorUserMsg: error.response?.data?.error?.error_user_msg,
           requestUrl: error.config?.url,
           requestMethod: error.config?.method,
-          requestData: error.config?.data,
         });
       } else {
         log.error("Threads publish error", {
@@ -254,14 +251,14 @@ export class ThreadsAdapter extends BasePlatformAdapter {
     comment: string
   ): Promise<CommentPublishResult> {
     try {
-      log.info("💬 Starting publishComment", {
+      log.info("Starting publishComment", {
         originPostId,
         commentLength: comment.length,
       });
 
       // Check if comment has more than 5 links - split if needed
       const commentUrls = this.extractUrls(comment);
-      log.info("💬 Analyzing comment", {
+      log.info("Analyzing comment", {
         totalUrls: commentUrls.length,
         commentLength: comment.length,
       });
@@ -272,7 +269,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
         // Split comment into multiple parts
         const commentParts = this.splitCommentByLinkLimit(comment, 5);
         log.info(
-          `💬 Comment split into ${commentParts.length} parts due to link limit`
+          `Comment split into ${commentParts.length} parts due to link limit`
         );
 
         // IMPORTANT: All comment parts reply to the ORIGINAL POST, not to each other
@@ -280,7 +277,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
           const part = commentParts[i];
           const partUrls = this.extractUrls(part);
 
-          log.info(`💬 Posting comment part ${i + 1}/${commentParts.length}`, {
+          log.info(`Posting comment part ${i + 1}/${commentParts.length}`, {
             urlCount: partUrls.length,
             textLength: part.length,
             replyingTo: originPostId,
@@ -303,12 +300,12 @@ export class ThreadsAdapter extends BasePlatformAdapter {
 
           lastCommentId = await this.publishContainer(commentContainerId);
           log.success(
-            `💬 Comment part ${i + 1} published with ID: ${lastCommentId}`
+            `Comment part ${i + 1} published with ID: ${lastCommentId}`
           );
         }
       } else {
         // Single comment
-        log.info("💬 Comment within link limit, posting single comment", {
+        log.info("Comment within link limit, posting single comment", {
           urlCount: commentUrls.length,
         });
 
@@ -322,7 +319,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
         await this.waitForContainerStatus(commentContainerId, 60000); // 1 min timeout for comments
 
         lastCommentId = await this.publishContainer(commentContainerId);
-        log.success(`💬 Comment published with ID: ${lastCommentId}`);
+        log.success(`Comment published with ID: ${lastCommentId}`);
       }
 
       return {
@@ -416,7 +413,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
     imageUrl: string
   ): Promise<string> {
     try {
-      log.info("🖼️ Creating image container", {
+      log.info("Creating image container", {
         imageUrl,
         textLength: text.length,
         baseUrl: this.baseUrl,
@@ -430,7 +427,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
         access_token: this.accessToken,
       };
 
-      log.debug("📤 Sending image container request", {
+      log.debug("Sending image container request", {
         url: `${this.baseUrl}/${this.userId}/threads`,
         payloadKeys: Object.keys(payload),
       });
@@ -482,7 +479,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
     text: string,
     mediaUrls: string[]
   ): Promise<string> {
-    log.info(`🎠 Creating carousel with ${mediaUrls.length} items`);
+    log.info(`Creating carousel with ${mediaUrls.length} items`);
 
     // Create individual media containers (supports both images and videos)
     const mediaContainerIds: string[] = [];
@@ -529,7 +526,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
     await new Promise((resolve) => setTimeout(resolve, 1000));
 
     // Create carousel container
-    log.info("📦 Creating carousel container...");
+    log.info("Creating carousel container...");
     try {
       const response = await axios.post(
         `${this.baseUrl}/${this.userId}/threads`,
@@ -576,7 +573,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
 
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
       try {
-        log.info(`📤 Publishing container (attempt ${attempt}/${maxRetries})`, {
+        log.info(`Publishing container (attempt ${attempt}/${maxRetries})`, {
           containerId,
           url: `${this.baseUrl}/${this.userId}/threads_publish`,
         });
@@ -628,7 +625,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
 
           if ((isRetryable || isTransientError) && attempt < maxRetries) {
             const delay = 5000 * attempt; // 5s, 10s, 15s
-            log.warn(`⏳ Retrying in ${delay / 1000}s due to server error...`);
+            log.warn(`Retrying in ${delay / 1000}s due to server error...`);
             await new Promise((resolve) => setTimeout(resolve, delay));
             continue;
           }
@@ -681,7 +678,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
     const startTime = Date.now();
     const pollInterval = 5000; // Check every 5 seconds
 
-    log.info(`⏳ Waiting for container ${containerId} to be ready...`);
+    log.info(`Waiting for container ${containerId} to be ready...`);
 
     while (Date.now() - startTime < timeoutMs) {
       const { status, errorMessage } = await this.checkContainerStatus(containerId);
@@ -689,7 +686,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
       log.debug(` Container ${containerId} status: ${status}`);
 
       if (status === "FINISHED") {
-        log.success(`✅ Container ${containerId} is ready for publishing`);
+        log.success(`Container ${containerId} is ready for publishing`);
         return;
       }
 
@@ -698,7 +695,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
       }
 
       if (status === "PUBLISHED") {
-        log.warn(`⚠️ Container ${containerId} is already published`);
+        log.warn(`Container ${containerId} is already published`);
         return;
       }
 

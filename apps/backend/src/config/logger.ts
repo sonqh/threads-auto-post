@@ -68,29 +68,29 @@ export const logger = winston.createLogger({
   ],
 });
 
-// Helper functions with emojis
+// Log helpers by level and subsystem.
 export const log = {
   success: (message: string, meta?: any) => {
-    logger.info(chalk.green(` ${message}`), meta);
+    logger.info(chalk.green(message), meta);
   },
   error: (message: string, error?: any) => {
     if (error instanceof Error) {
-      logger.error(chalk.red(`${message}`), {
+      logger.error(chalk.red(message), {
         error: error.message,
         stack: error.stack,
       });
     } else {
-      logger.error(chalk.red(`${message}`), error);
+      logger.error(chalk.red(message), error);
     }
   },
   warn: (message: string, meta?: any) => {
-    logger.warn(chalk.yellow(`${message}`), meta);
+    logger.warn(chalk.yellow(message), meta);
   },
   info: (message: string, meta?: any) => {
-    logger.info(chalk.blue(`${message}`), meta);
+    logger.info(chalk.blue(message), meta);
   },
   debug: (message: string, meta?: any) => {
-    logger.debug(chalk.gray(`🔍 ${message}`), meta);
+    logger.debug(chalk.gray(message), meta);
   },
   api: (method: string, path: string, status?: number) => {
     const statusColor = status && status < 400 ? chalk.green : chalk.red;
@@ -101,12 +101,12 @@ export const log = {
     );
   },
   thread: (message: string, meta?: any) => {
-    logger.info(chalk.cyan(`🧵 ${message}`), meta);
+    logger.info(chalk.cyan(message), meta);
   },
   queue: (message: string, meta?: any) => {
-    logger.info(chalk.magenta(`${message}`), meta);
+    logger.info(chalk.magenta(message), meta);
   },
   schedule: (message: string, meta?: any) => {
-    logger.info(chalk.blue(`⏰ ${message}`), meta);
+    logger.info(chalk.blue(message), meta);
   },
 };

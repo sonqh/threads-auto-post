@@ -68,7 +68,7 @@ export class IdempotencyService {
       Date.now() - DUPLICATION_WINDOW_HOURS * 60 * 60 * 1000
     );
 
-    log.debug(`🔍 Checking for duplicates with hash: ${contentHash}`);
+    log.debug(`Checking for duplicates with hash: ${contentHash}`);
     log.debug(`   Window: ${windowStart.toISOString()} to now`);
 
     const query: any = {
@@ -130,7 +130,7 @@ export class IdempotencyService {
       Date.now() - IDEMPOTENCY_WINDOW_HOURS * 60 * 60 * 1000
     );
 
-    log.debug(`🔐 Checking recent posts within idempotency window...`);
+    log.debug(`Checking recent posts within idempotency window...`);
     log.debug(
       `   Content hash: ${contentHash} | Window: ${this.formatTimeAgo(
         windowStart
@@ -171,7 +171,7 @@ export class IdempotencyService {
       const timeAgo = this.formatTimeAgo(postDate!);
 
       log.warn(
-        `🚫 Idempotency check: Similar content found in post ${recentPost._id} from ${timeAgo}`
+        `Idempotency check: Similar content found in post ${recentPost._id} from ${timeAgo}`
       );
 
       return {
@@ -181,7 +181,7 @@ export class IdempotencyService {
       };
     }
 
-    log.debug(`✅ No recent duplicate content found`);
+    log.debug(`No recent duplicate content found`);
     return { isDuplicate: false };
   }
 
@@ -218,7 +218,7 @@ export class IdempotencyService {
     );
 
     if (result) {
-      log.debug(`🔒 Acquired execution lock for post ${postId}`);
+      log.debug(`Acquired execution lock for post ${postId}`);
       return { acquired: true };
     }
 
@@ -246,7 +246,7 @@ export class IdempotencyService {
     await Post.findByIdAndUpdate(postId, {
       $unset: { executionLock: 1 },
     });
-    log.debug(`🔓 Released execution lock for post ${postId}`);
+    log.debug(`Released execution lock for post ${postId}`);
   }
 
   /**
@@ -350,7 +350,7 @@ export class IdempotencyService {
     );
 
     if (result.modifiedCount > 0) {
-      log.info(`🧹 Cleaned up ${result.modifiedCount} expired execution locks`);
+      log.info(`Cleaned up ${result.modifiedCount} expired execution locks`);
     }
 
     return result.modifiedCount;

@@ -136,7 +136,7 @@ function validateConfig(config: AppConfig): void {
   // Warn if Threads OAuth credentials are not set
   if (!config.threads.clientId || !config.threads.clientSecret) {
     console.warn(
-      "⚠️  THREADS_CLIENT_ID and THREADS_CLIENT_SECRET are not configured. " +
+      "THREADS_CLIENT_ID and THREADS_CLIENT_SECRET are not configured. " +
         "OAuth flow will not work. Users will need to manually enter credentials " +
         "or use legacy mode with THREADS_ACCESS_TOKEN."
     );
@@ -145,12 +145,12 @@ function validateConfig(config: AppConfig): void {
   // Info: multi-account setup
   if (config.threads.defaultUserId && config.threads.defaultAccessToken) {
     console.info(
-      "✅ Legacy account credentials detected. This account will be " +
+      "Legacy account credentials detected. This account will be " +
         "available as the default account on startup."
     );
   } else {
     console.info(
-      "ℹ️  Multi-account mode: Credentials are managed via the Settings UI. " +
+      "Multi-account mode: Credentials are managed via the Settings UI. " +
         "Users can link multiple Threads accounts through the application."
     );
   }

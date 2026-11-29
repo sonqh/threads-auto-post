@@ -26,19 +26,19 @@ NC='\033[0m' # No Color
 
 # Helper functions
 log_info() {
-    echo -e "${BLUE}ℹ️  $1${NC}"
+    echo -e "${BLUE}[INFO] $1${NC}"
 }
 
 log_success() {
-    echo -e "${GREEN}✅ $1${NC}"
+    echo -e "${GREEN}[OK] $1${NC}"
 }
 
 log_warn() {
-    echo -e "${YELLOW}⚠️  $1${NC}"
+    echo -e "${YELLOW}[WARN] $1${NC}"
 }
 
 log_error() {
-    echo -e "${RED}❌ $1${NC}"
+    echo -e "${RED}[ERROR] $1${NC}"
 }
 
 ###############################################################################
@@ -290,7 +290,7 @@ EOF
 #!/bin/bash
 set -e
 
-echo "🚀 Starting Threads Auto-Post Development Environment"
+echo "Starting Threads Auto-Post Development Environment"
 echo ""
 
 # Check if services are running
@@ -298,26 +298,26 @@ echo "Checking services..."
 
 # MongoDB
 if ! pgrep mongod > /dev/null; then
-    echo "📦 Starting MongoDB..."
+    echo "Starting MongoDB..."
     bash start-mongodb.sh
     sleep 2
 else
-    echo "✅ MongoDB is running"
+    echo "MongoDB is running"
 fi
 
 # Redis
 if ! pgrep redis-server > /dev/null; then
-    echo "📦 Starting Redis..."
+    echo "Starting Redis..."
     bash start-redis.sh
     sleep 2
 else
-    echo "✅ Redis is running"
+    echo "Redis is running"
 fi
 
 echo ""
-echo "✅ All services ready!"
+echo "All services ready!"
 echo ""
-echo "🔥 Starting application..."
+echo "Starting application..."
 echo ""
 echo "Frontend: http://localhost:5173"
 echo "Backend:  http://localhost:3001"
@@ -334,7 +334,7 @@ EOF
     # Worker startup script
     cat << 'EOF' > ./start-worker.sh
 #!/bin/bash
-echo "🔧 Starting BullMQ Worker..."
+echo "Starting BullMQ Worker..."
 echo ""
 cd apps/backend
 npm run worker
@@ -392,13 +392,13 @@ print_summary() {
 
 ╔════════════════════════════════════════════════════════════╗
 ║                                                            ║
-║     ✅ Installation Complete!                             ║
+║     Installation Complete!                               ║
 ║                                                            ║
 ║  Threads Auto-Post is ready to run on Windows (WSL2)      ║
 ║                                                            ║
 ╚════════════════════════════════════════════════════════════╝
 
-📋 NEXT STEPS:
+NEXT STEPS:
 
 1. Configure your Threads API credentials:
    
@@ -422,13 +422,13 @@ print_summary() {
    Frontend: http://localhost:5173
    API:      http://localhost:3001
 
-📚 DOCUMENTATION:
+DOCUMENTATION:
 
   - Architecture:    cat ARCHITECTURE.md
   - Setup Guide:     cat SETUP.md
   - API Reference:   cat apps/backend/README.md
 
-🛠️ USEFUL COMMANDS:
+USEFUL COMMANDS:
 
   Development:
     npm run dev              # Start frontend + backend
@@ -448,7 +448,7 @@ print_summary() {
     pgrep redis-server       # Check if Redis is running
     ps aux | grep node       # Check if app is running
 
-🐛 TROUBLESHOOTING:
+TROUBLESHOOTING:
 
   MongoDB won't start:
     sudo systemctl start mongodb
@@ -460,7 +460,7 @@ print_summary() {
     Check what's using ports 3001, 5173, 27017, 6379
     lsof -i :PORT_NUMBER
 
-💡 TIPS:
+TIPS:
 
   - Run start-dev.sh to start all services automatically
   - Run start-worker.sh in a separate terminal

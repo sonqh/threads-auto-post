@@ -32,7 +32,7 @@ interface CleanupStats {
 }
 
 async function cleanupStuckPosts(timeoutSeconds: number = DEFAULT_TIMEOUT_SECONDS) {
-  console.log("\n🔧 Starting cleanup of stuck posts...\n");
+  console.log("\nStarting cleanup of stuck posts...\n");
   
   const stats: CleanupStats = {
     total: 0,
@@ -43,7 +43,7 @@ async function cleanupStuckPosts(timeoutSeconds: number = DEFAULT_TIMEOUT_SECOND
 
   try {
     await connectDatabase();
-    console.log("✅ Connected to database\n");
+    console.log("Connected to database\n");
 
     // Find all posts stuck in PUBLISHING status
     const stuckPosts = await Post.find({
@@ -51,15 +51,15 @@ async function cleanupStuckPosts(timeoutSeconds: number = DEFAULT_TIMEOUT_SECOND
     });
 
     stats.total = stuckPosts.length;
-    console.log(`📊 Found ${stats.total} posts in PUBLISHING status\n`);
+    console.log(`Found ${stats.total} posts in PUBLISHING status\n`);
 
     if (stats.total === 0) {
-      console.log("✨ No stuck posts found! Database is clean.\n");
+      console.log("No stuck posts found! Database is clean.\n");
       return stats;
     }
 
     const cutoffTime = new Date(Date.now() - timeoutSeconds * 1000);
-    console.log(`⏰ Cutoff time: ${cutoffTime.toISOString()}`);
+    console.log(`Cutoff time: ${cutoffTime.toISOString()}`);
     console.log(`   (Posts stuck for more than ${timeoutSeconds}s will be marked as FAILED)\n`);
 
     for (const post of stuckPosts) {
@@ -67,7 +67,7 @@ async function cleanupStuckPosts(timeoutSeconds: number = DEFAULT_TIMEOUT_SECOND
       
       if (!startedAt) {
         // No start time - definitely stuck, mark as failed
-        console.log(`❌ Post ${post._id}: No start time recorded`);
+        console.log(`Post ${post._id}: No start time recorded`);
         await markAsFailed(post, "Publishing started but no timestamp recorded");
         stats.fixed++;
         continue;
@@ -77,7 +77,7 @@ async function cleanupStuckPosts(timeoutSeconds: number = DEFAULT_TIMEOUT_SECOND
       
       if (new Date(startedAt) < cutoffTime) {
         // Stuck for too long
-        console.log(`❌ Post ${post._id}: Stuck for ${elapsedSeconds}s (${Math.floor(elapsedSeconds / 60)}m)`);
+        console.log(`Post ${post._id}: Stuck for ${elapsedSeconds}s (${Math.floor(elapsedSeconds / 60)}m)`);
         console.log(`   Content: "${post.content.substring(0, 50)}..."`);
         console.log(`   Last step: ${post.publishingProgress?.currentStep || "Unknown"}`);
         
@@ -88,13 +88,13 @@ async function cleanupStuckPosts(timeoutSeconds: number = DEFAULT_TIMEOUT_SECOND
         stats.fixed++;
       } else {
         // Still within timeout - might be actively publishing
-        console.log(`⏳ Post ${post._id}: Publishing for ${elapsedSeconds}s (still within timeout)`);
+        console.log(`Post ${post._id}: Publishing for ${elapsedSeconds}s (still within timeout)`);
         stats.skipped++;
       }
     }
 
     console.log("\n" + "=".repeat(60));
-    console.log("📈 Cleanup Summary:");
+    console.log("Cleanup Summary:");
     console.log("=".repeat(60));
     console.log(`Total posts checked:     ${stats.total}`);
     console.log(`Fixed (marked as FAILED): ${stats.fixed}`);
@@ -103,14 +103,14 @@ async function cleanupStuckPosts(timeoutSeconds: number = DEFAULT_TIMEOUT_SECOND
     console.log("=".repeat(60) + "\n");
 
     if (stats.fixed > 0) {
-      console.log("✅ Cleanup complete! Fixed posts are now marked as FAILED.");
+      console.log("Cleanup complete! Fixed posts are now marked as FAILED.");
       console.log("   Users can retry them from the UI.\n");
     } else {
-      console.log("✨ No cleanup needed - all posts are within timeout.\n");
+      console.log("No cleanup needed - all posts are within timeout.\n");
     }
 
   } catch (error) {
-    console.error("\n❌ Cleanup failed:", error);
+    console.error("\nCleanup failed:", error);
     stats.errors++;
   }
 
@@ -128,9 +128,9 @@ async function markAsFailed(post: any, errorMessage: string) {
       error: errorMessage,
     };
     await post.save();
-    console.log(`   ✓ Marked as FAILED\n`);
+    console.log(`   Marked as FAILED\n`);
   } catch (error) {
-    console.error(`   ✗ Failed to update post:`, error);
+    console.error(`   Failed to update post:`, error);
     throw error;
   }
 }
@@ -143,7 +143,7 @@ for (let i = 0; i < args.length; i++) {
   if (args[i] === "--timeout" && args[i + 1]) {
     timeoutSeconds = parseInt(args[i + 1], 10);
     if (isNaN(timeoutSeconds) || timeoutSeconds <= 0) {
-      console.error("❌ Invalid timeout value. Using default:", DEFAULT_TIMEOUT_SECONDS);
+      console.error("Invalid timeout value. Using default:", DEFAULT_TIMEOUT_SECONDS);
       timeoutSeconds = DEFAULT_TIMEOUT_SECONDS;
     }
   }
@@ -152,10 +152,10 @@ for (let i = 0; i < args.length; i++) {
 // Run cleanup
 cleanupStuckPosts(timeoutSeconds)
   .then(() => {
-    console.log("👋 Cleanup script finished. Exiting...\n");
+    console.log("Cleanup script finished. Exiting...\n");
     process.exit(0);
   })
   .catch((error) => {
-    console.error("❌ Fatal error:", error);
+    console.error("Fatal error:", error);
     process.exit(1);
   });

@@ -191,7 +191,7 @@ router.post("/:id/schedule", async (req, res) => {
       accountIds,
     } = req.body;
 
-    console.log(`\n📅 SCHEDULE REQUEST RECEIVED:`);
+    console.log(`\nSCHEDULE REQUEST RECEIVED:`);
     console.log(`   Post ID: ${postId}`);
     console.log(`   Pattern: ${pattern}`);
     console.log(`   Scheduled At: ${scheduledAt}`);
@@ -278,7 +278,7 @@ router.post("/:id/schedule-multi-account", async (req, res) => {
       accountIds,
     } = req.body;
 
-    console.log(`\n📅 MULTI-ACCOUNT SCHEDULE REQUEST RECEIVED:`);
+    console.log(`\nMULTI-ACCOUNT SCHEDULE REQUEST RECEIVED:`);
     console.log(`   Post ID: ${postId}`);
     console.log(`   Pattern: ${pattern}`);
     console.log(`   Scheduled At: ${scheduledAt}`);
@@ -332,7 +332,7 @@ router.post("/:id/schedule-multi-account", async (req, res) => {
       accountIds,
     );
 
-    console.log(`✅ Multi-account schedule successful`);
+    console.log(`Multi-account schedule successful`);
     console.log(`   Created ${result.posts.length} posts`);
     console.log(`   Group ID: ${result.groupId}`);
 
@@ -374,7 +374,7 @@ router.post("/bulk-schedule", async (req, res) => {
     const { postIds, startTime, endTime, randomizeOrder, seed, accountId } =
       req.body;
 
-    console.log(`\n📅 BULK SCHEDULE REQUEST RECEIVED:`);
+    console.log(`\nBULK SCHEDULE REQUEST RECEIVED:`);
     console.log(`   Post Count: ${postIds?.length || 0}`);
     console.log(`   Start Time: ${startTime}`);
     console.log(`   End Time: ${endTime}`);
@@ -463,7 +463,7 @@ router.post("/bulk-cancel", async (req, res) => {
   try {
     const { postIds } = req.body;
 
-    console.log(`\n📅 BULK CANCEL REQUEST RECEIVED:`);
+    console.log(`\nBULK CANCEL REQUEST RECEIVED:`);
     console.log(`   Post Count: ${postIds?.length || 0}`);
 
     // Validate required fields

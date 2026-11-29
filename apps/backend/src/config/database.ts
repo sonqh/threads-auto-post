@@ -87,7 +87,7 @@ class DatabaseConnectionManager {
 
   private onError = (): void => {
     const error = new Error(
-      `Could not connect to MongoDB at ${this.options.mongoUrl}`
+      "Could not connect to MongoDB"
     );
     this.options.onConnectionError?.(error, this.options.mongoUrl);
   };
@@ -119,14 +119,14 @@ export const connectDatabase = async (): Promise<void> => {
       mongoUrl: uri,
       mongooseConnectionOptions: defaultMongooseConnectionOptions,
       retryDelayMs: 2000,
-      onStartConnection: (mongoUrl: string) => {
-        log.info(`Connecting to MongoDB: ${mongoUrl}`);
+      onStartConnection: () => {
+        log.info("Connecting to MongoDB");
       },
-      onConnectionError: (error: Error, mongoUrl: string) => {
-        log.error(`Failed to connect to MongoDB: ${mongoUrl}`, error);
+      onConnectionError: (error: Error) => {
+        log.error("Failed to connect to MongoDB", error);
       },
-      onConnectionRetry: (mongoUrl: string) => {
-        log.warn(`Retrying MongoDB connection: ${mongoUrl}`);
+      onConnectionRetry: () => {
+        log.warn("Retrying MongoDB connection");
       },
     });
 
@@ -138,7 +138,7 @@ export const connectDatabase = async (): Promise<void> => {
     // Set a timeout to reject if connection fails after 30 seconds
     const connectionTimeout = setTimeout(() => {
       reject(
-        new Error(`MongoDB connection timeout after 30 seconds. URI: ${uri}`)
+        new Error("MongoDB connection timeout after 30 seconds")
       );
     }, 30000);
 

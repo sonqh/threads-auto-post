@@ -50,7 +50,7 @@ export async function getNextExecutionAt(): Promise<number | null> {
 export async function setNextExecutionAt(timestamp: number): Promise<void> {
   await connection.set(SCHEDULER_KEYS.NEXT_EXECUTION_AT, timestamp.toString());
   log.info(
-    `📅 Next scheduler run set for: ${new Date(timestamp).toISOString()}`
+    `Next scheduler run set for: ${new Date(timestamp).toISOString()}`
   );
 }
 
@@ -74,7 +74,7 @@ export async function setActiveSchedulerJobId(jobId: string): Promise<void> {
 export async function clearSchedulerState(): Promise<void> {
   await connection.del(SCHEDULER_KEYS.NEXT_EXECUTION_AT);
   await connection.del(SCHEDULER_KEYS.ACTIVE_JOB_ID);
-  log.info("🧹 Scheduler state cleared");
+  log.info("Scheduler state cleared");
 }
 
 /**
@@ -198,7 +198,7 @@ export async function cleanupStaleJobs(): Promise<number> {
     }
 
     if (cleanedCount > 0) {
-      log.info(`🧹 Cleaned up ${cleanedCount} stale scheduler jobs`);
+      log.info(`Cleaned up ${cleanedCount} stale scheduler jobs`);
     }
 
     return cleanedCount;

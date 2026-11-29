@@ -28,10 +28,7 @@ export class SchedulerService {
     }
 
     this.isRunning = true;
-    log.success("╔════════════════════════════════════════════╗");
-    log.success("║         🕐 SCHEDULER SERVICE STARTED       ║");
-    log.success("║   Checking for scheduled posts every 60s   ║");
-    log.success("╚════════════════════════════════════════════╝");
+    log.success("Polling scheduler started. Checking for scheduled posts every 60 seconds.");
     log.success(
       "Scheduler started - checking for scheduled posts every 60 seconds"
     );
@@ -72,7 +69,7 @@ export class SchedulerService {
    */
   stop(): void {
     this.isRunning = false;
-    log.info("🛑 Scheduler stopped");
+    log.info("Scheduler stopped");
   }
 
   /**
@@ -96,7 +93,7 @@ export class SchedulerService {
       }
 
       log.info(
-        `💬 Found ${postsWithFailedComments.length} posts with failed comments to retry`
+        `Found ${postsWithFailedComments.length} posts with failed comments to retry`
       );
 
       for (const post of postsWithFailedComments) {
@@ -115,7 +112,7 @@ export class SchedulerService {
             }
           );
 
-          log.info(`💬 Queued comment retry for post ${post._id}`);
+          log.info(`Queued comment retry for post ${post._id}`);
         } catch (error) {
           log.error(`Failed to queue comment retry for post ${post._id}:`, {
             error: error instanceof Error ? error.message : String(error),
@@ -137,7 +134,7 @@ export class SchedulerService {
       const now = new Date();
       const timestamp = now.toISOString();
 
-      log.info(`[${timestamp}] 🔍 SCHEDULER RUN - Checking for due posts...`);
+      log.info(`[${timestamp}] SCHEDULER RUN - Checking for due posts...`);
       log.info("=".repeat(60));
 
       // Find all posts with SCHEDULED status that are due
@@ -163,7 +160,7 @@ export class SchedulerService {
       );
 
       if (upcomingPosts.length > 0) {
-        log.info(`⏳ Next scheduled posts:`);
+        log.info(`Next scheduled posts:`);
         upcomingPosts.forEach((p, i) => {
           const waitTime = p.scheduledAt
             ? Math.ceil((p.scheduledAt.getTime() - now.getTime()) / 1000)
@@ -181,7 +178,7 @@ export class SchedulerService {
 
       if (scheduledPosts.length === 0) {
         log.queue(
-          `✓ No posts due right now. Scheduler will check again in 60 seconds.`
+          `No posts due right now. Scheduler will check again in 60 seconds.`
         );
         log.info("=".repeat(60));
         return;
@@ -204,7 +201,7 @@ export class SchedulerService {
           const pattern = post.scheduleConfig?.pattern || "ONCE";
           const postPreview = post.content.substring(0, 40).replace(/\n/g, " ");
 
-          log.info(`📌 Post: ${post._id}`);
+          log.info(`Post: ${post._id}`);
           log.info(`Content: "${postPreview}..."`);
           log.info(`Pattern: ${pattern}`);
           log.info(`Scheduled: ${post.scheduledAt?.toLocaleString()}`);
@@ -219,12 +216,12 @@ export class SchedulerService {
                 `        DUE (recurring) - Next: ${nextRunTime.toLocaleString()}`
               );
               log.success(
-                `⏰ Publishing recurring post ${post._id} (${pattern})`
+                `Publishing recurring post ${post._id} (${pattern})`
               );
 
               // Add to queue for publishing
               const jobId = `scheduled-${post._id}-${Date.now()}`;
-              log.info(`⏳ Queuing... (jobId: ${jobId})`);
+              log.info(`Queuing... (jobId: ${jobId})`);
               await postQueue.add(
                 "publish-post",
                 {
@@ -255,7 +252,7 @@ export class SchedulerService {
           } else {
             // For one-time posts (ONCE), publish and mark as published
             log.success(`DUE (one-time)`);
-            log.success(`⏰ Publishing one-time scheduled post ${post._id}`);
+            log.success(`Publishing one-time scheduled post ${post._id}`);
 
             // Generate idempotency key to prevent duplicate jobs
             const idempotencyKey = idempotencyService.generateIdempotencyKey(
@@ -290,7 +287,7 @@ export class SchedulerService {
             const jobId = `scheduled-${post._id}-${
               post.scheduledAt?.getTime() || Date.now()
             }`;
-            log.info(`       ⏳ Queuing... (jobId: ${jobId})`);
+            log.info(`       Queuing... (jobId: ${jobId})`);
 
             try {
               await postQueue.add(

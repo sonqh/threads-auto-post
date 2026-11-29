@@ -49,8 +49,7 @@ import { postsApi } from "../lib/api";
 const STATUS_FILTERS = ["" as const, ...Object.values(PostStatus)] as const;
 
 export const PostsList: React.FC = () => {
-  const { selectedAccountId, setSelectedAccount, getAccountById } =
-    useAccountContext();
+  const { selectedAccountId, setSelectedAccount } = useAccountContext();
   const {
     posts,
     loading,
@@ -147,12 +146,6 @@ export const PostsList: React.FC = () => {
       setSchedulingPostId(null);
     }
   }, [selectedAccountId, showSchedulerModal]);
-
-  useEffect(() => {
-    if (selectedAccountId) {
-      console.log("selectedAccountId ", getAccountById(selectedAccountId));
-    }
-  }, [selectedAccountId, getAccountById]);
 
   // Calculate pagination
   const totalPages = Math.ceil(total / pageSize);
@@ -531,7 +524,7 @@ export const PostsList: React.FC = () => {
       const currentAccountId = selectedAccountId;
 
       try {
-        console.log("🎯 PostsList: Schedule submitted");
+        console.log("PostsList: Schedule submitted");
         console.log(`   Post ID: ${schedulingPostId}`);
         console.log(`   Config:`, config);
         console.log(`   Account ID: ${currentAccountId || "ALL ACCOUNTS"}`);
@@ -539,7 +532,7 @@ export const PostsList: React.FC = () => {
         // ✅ NEW: Multi-account scheduling support
         if (!currentAccountId && credentials.length > 1) {
           // No account selected = schedule to ALL accounts
-          console.log(`📅 Scheduling to ALL ${credentials.length} accounts`);
+          console.log(`Scheduling to ALL ${credentials.length} accounts`);
 
           const accountIds = credentials.map((c) => c.id);
           const result = await postsApi.scheduleToMultipleAccounts(
@@ -556,7 +549,7 @@ export const PostsList: React.FC = () => {
           );
 
           console.log(
-            `✅ Multi-account schedule success: ${result.posts.length} posts created`,
+            `Multi-account schedule success: ${result.posts.length} posts created`,
           );
           alert(
             `✅ Scheduled ${result.posts.length} posts to ${accountIds.length} accounts!`,
@@ -569,7 +562,7 @@ export const PostsList: React.FC = () => {
           }
 
           await schedulePost(schedulingPostId, config, [currentAccountId]);
-          console.log("✅ PostsList: Schedule API success");
+          console.log("PostsList: Schedule API success");
         }
 
         await fetchPosts(

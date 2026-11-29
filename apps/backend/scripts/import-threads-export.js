@@ -137,7 +137,7 @@ function categorizeMedia(mediaItems, baseDir) {
         if (!resolvedPath) {
             failedCount++;
             log(
-                `⚠️  Media not found: ${item.uri}`,
+                `Media not found: ${item.uri}`,
                 'yellow'
             );
             return;
@@ -291,34 +291,34 @@ async function main() {
         stats.startTime = Date.now();
 
         // Validate paths
-        log('\n🔍 Validating paths...', 'cyan');
+        log('\nValidating paths...', 'cyan');
         if (!fs.existsSync(THREADS_JSON)) {
             throw new Error(`threads_and_replies.json not found at ${THREADS_JSON}`);
         }
-        log('✅ threads_and_replies.json found', 'green');
+        log('threads_and_replies.json found', 'green');
 
         if (!fs.existsSync(MEDIA_BASE)) {
-            log('⚠️  Media folder not found - continuing with text-only posts', 'yellow');
+            log('Media folder not found - continuing with text-only posts', 'yellow');
         } else {
-            log('✅ Media folder found', 'green');
+            log('Media folder found', 'green');
         }
 
         // Connect to database
-        log('\n🔌 Connecting to MongoDB...', 'cyan');
+        log('\nConnecting to MongoDB...', 'cyan');
         await connectDatabase();
-        log('✅ Connected to MongoDB', 'green');
+        log('Connected to MongoDB', 'green');
 
         // Read threads data
-        log('\n📖 Reading threads data...', 'cyan');
+        log('\nReading threads data...', 'cyan');
         const jsonContent = fs.readFileSync(THREADS_JSON, 'utf8');
         const data = JSON.parse(jsonContent);
         const posts = data.text_post_app_text_posts || [];
 
         stats.total = posts.length;
-        log(`✅ Found ${stats.total} posts to import`, 'green');
+        log(`Found ${stats.total} posts to import`, 'green');
 
         // Import posts
-        log('\n🚀 Starting import process...', 'cyan');
+        log('\nStarting import process...', 'cyan');
         log(`Processing ${stats.total} posts\n`, 'bright');
 
         for (let index = 0; index < posts.length; index++) {
@@ -350,7 +350,7 @@ async function main() {
                 stats.failed++;
                 // Log detailed error for first few failures
                 if (stats.failed <= 5) {
-                    log(`\n❌ Error at post ${index + 1}: ${error.message}`, 'red');
+                    log(`\nError at post ${index + 1}: ${error.message}`, 'red');
                 }
             }
         }
@@ -361,24 +361,24 @@ async function main() {
         const elapsedTime = formatTime(elapsedMs);
 
         log('\n\n' + '='.repeat(70), 'bright');
-        log('📊 IMPORT SUMMARY', 'bright');
+        log('IMPORT SUMMARY', 'bright');
         log('='.repeat(70), 'bright');
         log(`Total Posts:     ${stats.total}`, 'cyan');
-        log(`✅ Imported:      ${stats.imported} (${(stats.imported / stats.total * 100).toFixed(1)}%)`, 'green');
-        log(`⏭️  Skipped:       ${stats.skipped} (${(stats.skipped / stats.total * 100).toFixed(1)}%)`, 'yellow');
-        log(`❌ Failed:        ${stats.failed} (${(stats.failed / stats.total * 100).toFixed(1)}%)`, 'red');
+        log(`Imported:      ${stats.imported} (${(stats.imported / stats.total * 100).toFixed(1)}%)`, 'green');
+        log(`Skipped:       ${stats.skipped} (${(stats.skipped / stats.total * 100).toFixed(1)}%)`, 'yellow');
+        log(`Failed:        ${stats.failed} (${(stats.failed / stats.total * 100).toFixed(1)}%)`, 'red');
         log('', 'reset');
         log(`Media Resolved:  ${stats.mediaResolved}`, 'blue');
         log(`Media Failed:    ${stats.mediaFailed}`, 'red');
         log('', 'reset');
-        log(`⏱️  Elapsed Time:  ${elapsedTime}`, 'cyan');
-        log(`⚡ Speed:         ${Math.round(stats.total / (elapsedMs / 1000))} posts/sec`, 'magenta');
+        log(`Elapsed Time:  ${elapsedTime}`, 'cyan');
+        log(`Speed:         ${Math.round(stats.total / (elapsedMs / 1000))} posts/sec`, 'magenta');
         log('='.repeat(70), 'bright');
 
         // Success exit
         process.exit(stats.failed === 0 ? 0 : 1);
     } catch (error) {
-        log('\n\n❌ FATAL ERROR', 'red');
+        log('\n\nFATAL ERROR', 'red');
         log(error.message, 'red');
         log('\nStack trace:', 'dim');
         console.error(error);

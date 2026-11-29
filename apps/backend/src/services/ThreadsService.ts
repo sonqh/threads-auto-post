@@ -89,14 +89,10 @@ export class ThreadsService {
       tokenCache.accessToken = newToken;
       tokenCache.expiresAt = new Date(Date.now() + expiresIn * 1000);
 
-      console.log(" Token refreshed successfully!");
+      console.log("Token refreshed successfully!");
       console.log(
-        `📅 New token expires at: ${tokenCache.expiresAt.toLocaleString()}`
+        `New token expires at: ${tokenCache.expiresAt.toLocaleString()}`
       );
-      console.log(
-        "💡 Consider updating THREADS_ACCESS_TOKEN in your .env file with:"
-      );
-      console.log(`   ${newToken}`);
 
       // TODO: When database is implemented, save the new token to DB
     } catch (error: any) {

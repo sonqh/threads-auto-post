@@ -39,16 +39,13 @@ export class EventDrivenScheduler {
       return;
     }
 
-    log.success("╔════════════════════════════════════════════╗");
-    log.success("║    🚀 EVENT-DRIVEN SCHEDULER STARTING      ║");
-    log.success("║  Zero-polling, Redis-backed scheduling    ║");
-    log.success("╚════════════════════════════════════════════╝");
+    log.info("Starting Redis-backed event-driven scheduler");
 
     // Restore scheduler state from Redis
     await this.restoreSchedulerState();
 
     this.isInitialized = true;
-    log.success("✅ Event-driven scheduler initialized");
+    log.success("Event-driven scheduler initialized");
   }
 
   /**
@@ -57,18 +54,18 @@ export class EventDrivenScheduler {
    */
   private async restoreSchedulerState(): Promise<void> {
     try {
-      log.info("🔄 Restoring scheduler state from Redis...");
+      log.info("Restoring scheduler state from Redis...");
 
       // 🐛 BUG FIX #4: Clean up stale jobs on initialization
       const cleanedCount = await cleanupStaleJobs();
       if (cleanedCount > 0) {
-        log.info(`✓ Cleaned up ${cleanedCount} stale jobs`);
+        log.info(`Cleaned up ${cleanedCount} stale jobs`);
       }
 
       // Validate scheduler state consistency
       const isValid = await validateSchedulerState();
       if (!isValid) {
-        log.warn("⚠️  Scheduler state inconsistent, clearing and rebuilding...");
+        log.warn("Scheduler state inconsistent, clearing and rebuilding...");
         await clearSchedulerState();
       }
 
@@ -80,7 +77,7 @@ export class EventDrivenScheduler {
         const job = await schedulerQueue.getJob(activeJobId);
 
         if (job && (await job.getState()) === "delayed") {
-          log.info(`✓ Found active scheduler job: ${activeJobId}`);
+          log.info(`Found active scheduler job: ${activeJobId}`);
           log.info(
             `  Next execution: ${new Date(nextExecAt || 0).toISOString()}`
           );
@@ -88,7 +85,7 @@ export class EventDrivenScheduler {
         }
 
         // Job doesn't exist or isn't delayed - recreate it
-        log.warn("⚠️  Scheduler job missing or in wrong state, recreating...");
+        log.warn("Scheduler job missing or in wrong state, recreating...");
       }
 
       // Find next scheduled post
@@ -112,8 +109,7 @@ export class EventDrivenScheduler {
       const now = new Date();
       const windowEnd = new Date(now.getTime() + BATCH_WINDOW_MS);
 
-      log.info("═".repeat(60));
-      log.info(`🔍 SCHEDULER CHECK - ${now.toISOString()}`);
+      log.info(`SCHEDULER CHECK - ${now.toISOString()}`);
 
       // 🐛 BUG FIX #5: Add defensive status check to prevent re-processing
       // Only query posts with SCHEDULED status to avoid re-processing posts
@@ -126,9 +122,9 @@ export class EventDrivenScheduler {
       }).sort({ scheduledAt: 1 });
 
       if (duePosts.length === 0) {
-        log.info("✓ No posts due in this window");
+        log.info("No posts due in this window");
       } else {
-        log.success(`📬 Found ${duePosts.length} post(s) to process`);
+        log.success(`Found ${duePosts.length} post(s) to process`);
 
         for (const post of duePosts) {
           try {
@@ -146,7 +142,6 @@ export class EventDrivenScheduler {
       // Schedule next check based on upcoming posts
       await this.scheduleNextCheck();
 
-      log.info("═".repeat(60));
     } catch (error) {
       log.error("Error processing due posts:", {
         error: error instanceof Error ? error.message : String(error),
@@ -178,7 +173,7 @@ export class EventDrivenScheduler {
         );
 
       const postPreview = post.content.substring(0, 40).replace(/\n/g, " ");
-      log.info(`📌 ${post._id}: "${postPreview}..."`);
+      log.info(`${post._id}: "${postPreview}..."`);
 
       if (isRecurring) {
         // For recurring posts, publish and reschedule
@@ -265,13 +260,13 @@ export class EventDrivenScheduler {
       await post.save();
 
       log.success(
-        `  ✅ Queued (${jobId}) for account: ${
+        `  Queued (${jobId}) for account: ${
           post.threadsAccountId || "default"
         }`
       );
     } catch (queueError: any) {
       if (queueError.message?.includes("already exists")) {
-        log.info(`  ⏭️  Job already exists in queue`);
+        log.info(`  Job already exists in queue`);
       } else {
         throw queueError;
       }
@@ -288,7 +283,7 @@ export class EventDrivenScheduler {
     const now = new Date();
 
     if (nextRunTime > now) {
-      log.info(`  ⏰ Not due yet, next: ${nextRunTime.toISOString()}`);
+      log.info(`  Not due yet, next: ${nextRunTime.toISOString()}`);
       return;
     }
 
@@ -317,13 +312,13 @@ export class EventDrivenScheduler {
       await post.save();
 
       log.success(
-        `  ✅ Queued (recurring) for account: ${
+        `  Queued (recurring) for account: ${
           post.threadsAccountId || "default"
         }, next: ${nextRunTime.toISOString()}`
       );
     } catch (queueError: any) {
       if (queueError.message?.includes("already exists")) {
-        log.info(`  ⏭️  Job already exists`);
+        log.info(`  Job already exists`);
       } else {
         throw queueError;
       }
@@ -392,7 +387,7 @@ export class EventDrivenScheduler {
         }).sort({ scheduledAt: 1 });
 
         if (!earliestPost?.scheduledAt) {
-          log.info("📭 No upcoming scheduled posts");
+          log.info("No upcoming scheduled posts");
           await clearSchedulerState();
           return;
         }
@@ -409,13 +404,13 @@ export class EventDrivenScheduler {
         });
         
         if (isLastAttempt) {
-          log.error("❌ Scheduler failed to self-heal after retries. Manual intervention may be needed.");
+          log.error("Scheduler failed to self-heal after retries. Manual intervention may be needed.");
           // Clear state to allow fresh start
           await clearSchedulerState();
         } else {
           // Exponential backoff: 1s, 2s, 4s
           const backoffMs = Math.pow(2, attempt - 1) * 1000;
-          log.info(`⏳ Retrying in ${backoffMs}ms...`);
+          log.info(`Retrying in ${backoffMs}ms...`);
           await new Promise(resolve => setTimeout(resolve, backoffMs));
         }
       }
@@ -481,7 +476,7 @@ export class EventDrivenScheduler {
 
         const delaySeconds = Math.floor(delay / 1000);
         log.info(
-          `⏰ Next check scheduled in ${delaySeconds}s at ${checkTime.toISOString()}`
+          `Next check scheduled in ${delaySeconds}s at ${checkTime.toISOString()}`
         );
 
         return true;
@@ -519,18 +514,18 @@ export class EventDrivenScheduler {
   async onPostScheduled(postId: string, scheduledAt: Date): Promise<void> {
     try {
       log.info(
-        `📅 Event: Post ${postId} scheduled for ${scheduledAt.toISOString()}`
+        `Event: Post ${postId} scheduled for ${scheduledAt.toISOString()}`
       );
 
       const currentNextExec = await getNextExecutionAt();
 
       // If this post is due before the current next execution, reschedule
       if (!currentNextExec || scheduledAt.getTime() < currentNextExec) {
-        log.info("🔄 Rescheduling: New post is due earlier");
+        log.info("Rescheduling: New post is due earlier");
         await this.scheduleNextCheck();
       } else {
         log.info(
-          `✓ Post scheduled for ${scheduledAt.toISOString()} (after current next check)`
+          `Post scheduled for ${scheduledAt.toISOString()} (after current next check)`
         );
       }
     } catch (error) {
@@ -557,7 +552,7 @@ export class EventDrivenScheduler {
    */
   async onPostCancelled(postId: string): Promise<void> {
     try {
-      log.info(`🗑️  Event: Post ${postId} cancelled`);
+      log.info(`Event: Post ${postId} cancelled`);
 
       // If the cancelled post was the next scheduled post, find new next post
       const currentNextExec = await getNextExecutionAt();
@@ -570,10 +565,10 @@ export class EventDrivenScheduler {
         !earliestPost.scheduledAt ||
         earliestPost.scheduledAt.getTime() !== currentNextExec
       ) {
-        log.info("🔄 Rescheduling: Next post changed after cancellation");
+        log.info("Rescheduling: Next post changed after cancellation");
         await this.scheduleNextCheck();
       } else {
-        log.info("✓ No reschedule needed, next post unchanged");
+        log.info("No reschedule needed, next post unchanged");
       }
     } catch (error) {
       log.error("Failed to handle onPostCancelled event:", {
@@ -610,7 +605,7 @@ export class EventDrivenScheduler {
         return;
       }
 
-      log.info(`💬 Retrying ${postsWithFailedComments.length} failed comments`);
+      log.info(`Retrying ${postsWithFailedComments.length} failed comments`);
 
       for (const post of postsWithFailedComments) {
         try {
@@ -627,7 +622,7 @@ export class EventDrivenScheduler {
             }
           );
 
-          log.info(`💬 Queued comment retry for ${post._id}`);
+          log.info(`Queued comment retry for ${post._id}`);
         } catch (error) {
           log.error(`Failed to queue comment retry for ${post._id}:`, {
             error: error instanceof Error ? error.message : String(error),

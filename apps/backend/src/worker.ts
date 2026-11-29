@@ -221,7 +221,7 @@ const worker = new Worker(
     const { postId, commentOnlyRetry, accountId } = job.data;
 
     log.info(
-      `📤 Processing ${commentOnlyRetry ? "comment retry for" : "post"
+      `Processing ${commentOnlyRetry ? "comment retry for" : "post"
       } ${postId}...`,
       { accountId: accountId || "from-post" }
     );
@@ -356,7 +356,7 @@ const worker = new Worker(
 
         if (effectiveAccountId) {
           log.info(
-            `🔑 Looking up credential for account: ${effectiveAccountId}`
+            `Looking up credential for account: ${effectiveAccountId}`
           );
           const credential = await threadsService.getCredentialById(
             effectiveAccountId
@@ -367,18 +367,18 @@ const worker = new Worker(
               credential.accessToken
             );
             log.info(
-              `✅ Using account ${credential.threadsUserId} (${credential.accountName || "unnamed"
+              `Using account ${credential.threadsUserId} (${credential.accountName || "unnamed"
               }) for post ${postId}`
             );
           } else {
             log.error(
-              `❌ Credential ${effectiveAccountId} not found! Falling back to default .env credentials`
+              `Credential ${effectiveAccountId} not found! Falling back to default .env credentials`
             );
             // Don't silently fail - log clearly that we're using fallback
           }
         } else {
           log.warn(
-            `⚠️ No account specified for post ${postId}, using default .env credentials`
+            `No account specified for post ${postId}, using default .env credentials`
           );
         }
 
@@ -425,7 +425,7 @@ const worker = new Worker(
         // ✅ PHASE 2: Create progress callback function
         const updateProgress = async (step: string) => {
           try {
-            console.log(`📊 Progress update: ${step}`);
+            console.log(`Progress update: ${step}`);
             // Update database in real-time
             await Post.findByIdAndUpdate(postId, {
               "publishingProgress.currentStep": step,
@@ -488,7 +488,7 @@ const worker = new Worker(
               if (isServerError && post.commentRetryCount < maxRetries) {
                 const retryDelay = 60000 * post.commentRetryCount; // 1min, 2min, 3min...
                 log.info(
-                  `📅 Scheduling comment retry in ${retryDelay / 1000
+                  `Scheduling comment retry in ${retryDelay / 1000
                   }s for post ${postId}`
                 );
 
@@ -507,7 +507,7 @@ const worker = new Worker(
                     removeOnFail: { age: 86400 },
                   }
                 );
-                log.success(`✅ Comment retry scheduled for post ${postId}`);
+                log.success(`Comment retry scheduled for post ${postId}`);
               }
             }
           } else if (!post.comment) {
@@ -586,7 +586,7 @@ const worker = new Worker(
       // For transient errors (version conflicts, network issues), skip DB updates
       // and let BullMQ retry. The post will be refetched on next attempt.
       if (classification.category === ErrorCategory.TRANSIENT) {
-        log.warn(`⏳ Transient error for post ${postId}, will retry:`, {
+        log.warn(`Transient error for post ${postId}, will retry:`, {
           message: classification.message,
           attempt: job.attemptsMade,
           maxAttempts: job.opts.attempts || 3,
@@ -611,7 +611,7 @@ const worker = new Worker(
             post.errorCategory = classification.category;
             post.suggestedAction = classification.suggestedAction;
             log.warn(
-              `✅ Rolling back scheduled post ${postId} to SCHEDULED for retry`,
+              `Rolling back scheduled post ${postId} to SCHEDULED for retry`,
               {
                 attempt: job.attemptsMade,
                 maxAttempts,
@@ -625,7 +625,7 @@ const worker = new Worker(
             post.errorCategory = classification.category;
             post.suggestedAction = classification.suggestedAction;
             log.warn(
-              `✅ Rolling back manual post ${postId} to DRAFT for user retry`,
+              `Rolling back manual post ${postId} to DRAFT for user retry`,
               {
                 errorCategory: classification.category,
                 userCanFix: true,
@@ -638,7 +638,7 @@ const worker = new Worker(
             post.errorCategory = classification.category;
             post.suggestedAction = classification.suggestedAction;
             log.error(
-              `❌ Max retries reached for post ${postId}, marking as ${post.status}`,
+              `Max retries reached for post ${postId}, marking as ${post.status}`,
               {
                 maxAttempts,
                 isRecurring,
@@ -670,7 +670,7 @@ const worker = new Worker(
             error: classification.message,
           };
           log.error(
-            `❌ Fatal error for post ${postId}, marking as FAILED (no rollback)`,
+            `Fatal error for post ${postId}, marking as FAILED (no rollback)`,
             {
               errorCategory: classification.category,
             }
@@ -700,7 +700,7 @@ const worker = new Worker(
 // Handle stalled jobs - this is critical for recovering from worker crashes
 worker.on("stalled", async (jobId) => {
   log.warn(
-    `⚠️ Job ${jobId} has stalled! Worker may have crashed during processing.`
+    `Job ${jobId} has stalled! Worker may have crashed during processing.`
   );
 
   try {
@@ -745,7 +745,7 @@ worker.on("stalled", async (jobId) => {
  */
 async function handleCommentOnlyRetry(post: any, job: any) {
   const postId = post._id.toString();
-  log.info(`💬 Retrying comment for published post ${postId}`);
+  log.info(`Retrying comment for published post ${postId}`);
 
   if (!post.threadsPostId) {
     throw new Error("Cannot retry comment - post has no threadsPostId");
@@ -781,7 +781,7 @@ async function handleCommentOnlyRetry(post: any, job: any) {
           credential.accessToken
         );
         log.info(
-          `💬 Using account ${credential.threadsUserId} for comment retry`
+          `Using account ${credential.threadsUserId} for comment retry`
         );
       } else {
         log.warn(
@@ -802,7 +802,7 @@ async function handleCommentOnlyRetry(post: any, job: any) {
       post.commentError = undefined;
       await post.save();
 
-      log.success(`💬 Comment retry succeeded for post ${postId}`);
+      log.success(`Comment retry succeeded for post ${postId}`);
       return { success: true, commentId: commentResult.commentId };
     } else {
       post.commentStatus = CommentStatus.FAILED;
@@ -823,7 +823,7 @@ async function handleCommentOnlyRetry(post: any, job: any) {
       if (isServerError && post.commentRetryCount < maxRetries) {
         const retryDelay = 60000 * (post.commentRetryCount + 1); // Increasing delay
         log.info(
-          `📅 Scheduling another comment retry in ${retryDelay / 1000
+          `Scheduling another comment retry in ${retryDelay / 1000
           }s for post ${postId} (attempt ${post.commentRetryCount + 1
           }/${maxRetries})`
         );
@@ -844,7 +844,7 @@ async function handleCommentOnlyRetry(post: any, job: any) {
           }
         );
         log.success(
-          `✅ Comment retry ${post.commentRetryCount + 1
+          `Comment retry ${post.commentRetryCount + 1
           } scheduled for post ${postId}`
         );
       }
@@ -876,7 +876,7 @@ async function handleCommentOnlyRetry(post: any, job: any) {
     if (isServerError && post.commentRetryCount < maxRetries) {
       const retryDelay = 60000 * (post.commentRetryCount + 1);
       log.info(
-        `📅 Scheduling comment retry after error in ${retryDelay / 1000
+        `Scheduling comment retry after error in ${retryDelay / 1000
         }s for post ${postId}`
       );
 
@@ -907,7 +907,7 @@ worker.on("ready", () => {
 
 worker.on("active", (job) => {
   const postId = job.data?.postId;
-  log.info(`🟢 Job ${job.id} is ACTIVE - Processing post: ${postId}`);
+  log.info(`Job ${job.id} is ACTIVE - Processing post: ${postId}`);
 });
 
 worker.on("progress", (job, progress) => {
@@ -931,7 +931,7 @@ worker.on("completed", (job) => {
 const schedulerWorker = new Worker(
   "scheduler-meta",
   async (job) => {
-    log.info(`⏰ Scheduler check triggered: ${job.id}`);
+    log.info(`Scheduler check triggered: ${job.id}`);
     await eventDrivenScheduler.processDuePosts();
     return { success: true, checkedAt: new Date().toISOString() };
   },
@@ -946,11 +946,11 @@ const schedulerWorker = new Worker(
 );
 
 schedulerWorker.on("completed", (job) => {
-  log.success(`✅ Scheduler check ${job.id} completed`);
+  log.success(`Scheduler check ${job.id} completed`);
 });
 
 schedulerWorker.on("failed", (job, err) => {
-  log.error(`❌ Scheduler check ${job?.id} failed:`, {
+  log.error(`Scheduler check ${job?.id} failed:`, {
     error: err.message,
   });
 });
@@ -958,16 +958,16 @@ schedulerWorker.on("failed", (job, err) => {
 const startWorker = async () => {
   try {
     await connectDatabase();
-    log.success("🚀 Worker is running...");
+    log.success("Worker is running...");
 
     // Choose which scheduler to use based on environment variable
     const useEventDriven = process.env.USE_EVENT_DRIVEN_SCHEDULER === "true";
 
     if (useEventDriven) {
-      log.info("🎯 Using EVENT-DRIVEN scheduler");
+      log.info("Using EVENT-DRIVEN scheduler");
       await eventDrivenScheduler.initialize();
     } else {
-      log.info("🕐 Using POLLING scheduler (legacy)");
+      log.info("Using POLLING scheduler (legacy)");
       schedulerService.start();
     }
   } catch (error) {
@@ -981,7 +981,7 @@ const startWorker = async () => {
 // ===== GRACEFUL SHUTDOWN =====
 // Prevent jobs from getting stuck when worker restarts
 const gracefulShutdown = async (signal: string) => {
-  log.warn(`⚠️ Received ${signal}. Initiating graceful shutdown...`);
+  log.warn(`Received ${signal}. Initiating graceful shutdown...`);
 
   try {
     // Close workers gracefully - wait for current jobs to complete
@@ -991,7 +991,7 @@ const gracefulShutdown = async (signal: string) => {
     log.info("Closing scheduler worker...");
     await schedulerWorker.close();
 
-    log.success("✅ Workers closed gracefully");
+    log.success("Workers closed gracefully");
     process.exit(0);
   } catch (error) {
     log.error("Error during graceful shutdown:", {

@@ -20,19 +20,19 @@ print_header() {
 }
 
 print_success() {
-    echo -e "${GREEN}✓ $1${NC}"
+    echo -e "${GREEN}[OK] $1${NC}"
 }
 
 print_error() {
-    echo -e "${RED}✗ $1${NC}"
+    echo -e "${RED}[ERROR] $1${NC}"
 }
 
 print_warning() {
-    echo -e "${YELLOW}⚠ $1${NC}"
+    echo -e "${YELLOW}[WARN] $1${NC}"
 }
 
 print_info() {
-    echo -e "${BLUE}ℹ $1${NC}"
+    echo -e "${BLUE}[INFO] $1${NC}"
 }
 
 # Check prerequisites
@@ -147,27 +147,27 @@ show_status() {
 show_access_info() {
     print_header "Access Your Application"
     
-    echo "📱 Frontend (React App):"
+    echo "Frontend (React App):"
     print_info "http://localhost"
     echo ""
     
-    echo "🔌 Backend API:"
+    echo "Backend API:"
     print_info "http://localhost:3001"
     echo ""
     
-    echo "🗄️  MongoDB:"
+    echo "MongoDB:"
     print_info "mongodb://localhost:27017"
     echo ""
     
-    echo "⚡ Redis:"
+    echo "Redis:"
     print_info "redis://localhost:6379"
     echo ""
     
-    echo "📋 View Logs:"
+    echo "View Logs:"
     print_info "docker-compose logs -f"
     echo ""
     
-    echo "🛑 Stop Services:"
+    echo "Stop Services:"
     print_info "docker-compose down"
     echo ""
 }
@@ -244,7 +244,7 @@ handle_menu_selection() {
 
 # Main script
 main() {
-    print_header "🚀 Threads Auto-Post Docker Setup"
+    print_header "Threads Auto-Post Docker Setup"
     
     # Check if running first time setup or interactive mode
     if [ "$1" = "--build" ]; then

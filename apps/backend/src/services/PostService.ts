@@ -191,14 +191,14 @@ export class PostService {
 
         if (credential) {
           logger.info(
-            `✅ Using account-specific credential: ${
+            `Using account-specific credential: ${
               credential.threadsUserId
             } (${credential.accountName || "unnamed"})`,
             { postId, accountId: effectiveAccountId },
           );
         } else {
           logger.error(
-            `❌ Credential ${effectiveAccountId} not found in database!`,
+            `Credential ${effectiveAccountId} not found in database!`,
             { postId, accountId: effectiveAccountId },
           );
           // Don't silently fall back - this is likely a configuration error
@@ -211,7 +211,7 @@ export class PostService {
       // Only fall back to environment credential if NO account was specified at all
       if (!credential && !effectiveAccountId) {
         logger.warn(
-          `⚠️ No account specified for post ${postId}, using default .env credentials`,
+          `No account specified for post ${postId}, using default .env credentials`,
         );
         credential = await threadsService.getValidCredential(
           process.env.THREADS_USER_ID || "",
@@ -364,7 +364,7 @@ export class PostService {
     config: ScheduleConfig,
     accountId?: string,
   ): Promise<IPost> {
-    console.log(`\n📅 PostService.schedulePost() called:`);
+    console.log(`\nPostService.schedulePost() called:`);
     console.log(`   Post ID: ${postId}`);
     console.log(`   Account ID: ${accountId || "default"}`);
     console.log(`   Config:`, config);
@@ -399,7 +399,7 @@ export class PostService {
     if (process.env.USE_EVENT_DRIVEN_SCHEDULER === "true") {
       try {
         await eventDrivenScheduler.onPostScheduled(postId, config.scheduledAt);
-        console.log(`✅ Scheduler notified successfully`);
+        console.log(`Scheduler notified successfully`);
       } catch (err) {
         console.error("Failed to notify scheduler:", err);
         // Log but don't throw - post is already saved
@@ -423,7 +423,7 @@ export class PostService {
     groupId: string;
     posts: IPost[];
   }> {
-    console.log(`\n📅 PostService.scheduleToMultipleAccounts() called:`);
+    console.log(`\nPostService.scheduleToMultipleAccounts() called:`);
     console.log(`   Source Post ID: ${sourcePostId}`);
     console.log(`   Account IDs: ${accountIds.join(", ")}`);
     console.log(`   Config:`, config);
@@ -440,7 +440,7 @@ export class PostService {
 
     // Validate
     this.validatePostForPublishing(sourcePost);
-    console.log(`✅ Post validation passed`);
+    console.log(`Post validation passed`);
 
     // Generate group ID to link all posts together
     const groupId = crypto.randomUUID();
@@ -466,7 +466,7 @@ export class PostService {
 
       await newPost.save();
       scheduledPosts.push(newPost);
-      console.log(`   ✅ Created post ${newPost._id} for account ${accountId}`);
+      console.log(`   Created post ${newPost._id} for account ${accountId}`);
 
       // Notify scheduler for each post
       if (process.env.USE_EVENT_DRIVEN_SCHEDULER === "true") {
@@ -475,10 +475,10 @@ export class PostService {
             newPost._id.toString(),
             config.scheduledAt,
           );
-          console.log(`   ✅ Scheduler notified for post ${newPost._id}`);
+          console.log(`   Scheduler notified for post ${newPost._id}`);
         } catch (err) {
           console.error(
-            `   ❌ Failed to notify scheduler for post ${newPost._id}:`,
+            `   Failed to notify scheduler for post ${newPost._id}:`,
             err,
           );
           // Don't throw - post is already saved, scheduler will pick it up
@@ -487,7 +487,7 @@ export class PostService {
     }
 
     console.log(
-      `\n✅ Scheduled ${scheduledPosts.length} posts to ${accountIds.length} accounts`,
+      `\nScheduled ${scheduledPosts.length} posts to ${accountIds.length} accounts`,
     );
     console.log(`   Group ID: ${groupId}`);
     console.log(`   Scheduled At: ${config.scheduledAt.toISOString()}`);
@@ -759,7 +759,7 @@ export class PostService {
       results.push({ post, scheduledAt });
 
       log.info(
-        `📅 Scheduled post ${
+        `Scheduled post ${
           i + 1
         }/${postCount}: ${postId} at ${scheduledAt.toISOString()}`,
       );
