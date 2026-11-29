@@ -277,7 +277,7 @@ export const JobMonitoring: React.FC = () => {
   const [health, setHealth] = useState<HealthData | null>(null);
   const [stats, setStats] = useState<StatsData | null>(null);
   const [recentJobs, setRecentJobs] = useState<RecentJobsData | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [retrying, setRetrying] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [activeTab, setActiveTab] = useState<
@@ -286,24 +286,28 @@ export const JobMonitoring: React.FC = () => {
   const [selectedJob, setSelectedJob] = useState<JobRecord | null>(null);
   const [showFilters, setShowFilters] = useState(false);
 
-  const fetchMonitoringData = useCallback(async () => {
-    try {
-      setLoading(true);
-      const [healthData, statsData, jobsData] = await Promise.all([
-        monitoringApi.getQueueHealth(),
-        monitoringApi.getQueueStats(),
-        monitoringApi.getRecentJobs(30),
-      ]);
-      setHealth(healthData);
-      setStats(statsData);
-      setRecentJobs(jobsData);
-      setLastUpdated(new Date());
-    } catch (error) {
-      console.error("Failed to fetch monitoring data:", error);
-    } finally {
-      setLoading(false);
-    }
+  const loadMonitoringData = useCallback(() => {
+    return Promise.all([
+      monitoringApi.getQueueHealth(),
+      monitoringApi.getQueueStats(),
+      monitoringApi.getRecentJobs(30),
+    ])
+      .then(([healthData, statsData, jobsData]) => {
+        setHealth(healthData);
+        setStats(statsData);
+        setRecentJobs(jobsData);
+        setLastUpdated(new Date());
+      })
+      .catch((error: unknown) => {
+        console.error("Failed to fetch monitoring data:", error);
+      })
+      .finally(() => setLoading(false));
   }, []);
+
+  const fetchMonitoringData = useCallback(() => {
+    setLoading(true);
+    return loadMonitoringData();
+  }, [loadMonitoringData]);
 
   const handleRetry = async (postId: string) => {
     try {
@@ -321,10 +325,10 @@ export const JobMonitoring: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchMonitoringData();
+    loadMonitoringData();
     const interval = setInterval(fetchMonitoringData, 10000);
     return () => clearInterval(interval);
-  }, [fetchMonitoringData]);
+  }, [fetchMonitoringData, loadMonitoringData]);
 
   const getHealthColor = (status: string): string => {
     switch (status) {

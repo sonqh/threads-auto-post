@@ -18,9 +18,15 @@ const app = express();
 const PORT = appConfig.server.port;
 
 // Middleware
+app.set("query parser", "extended");
 app.use(cors({ origin: appConfig.server.corsOrigin }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+// Keep the Express 4 default for handlers that accept an empty body.
+app.use((req, _res, next) => {
+  if (req.body === undefined) req.body = {};
+  next();
+});
 
 // Routes
 app.use("/api/posts", postsRouter);

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
   CheckCircle,
@@ -40,44 +40,45 @@ export const StuckPostRecoveryModal: React.FC<StuckPostRecoveryModalProps> = ({
   );
   const [isRecovering, setIsRecovering] = useState(false);
 
+  const postId = post._id;
+  const startedAt = post.publishingProgress?.startedAt;
+
+  const checkPostStatus = useCallback(() => {
+    return postsApi
+      .getPost(postId)
+      .then((result) => {
+        const timeStuck = startedAt
+          ? Date.now() - new Date(startedAt).getTime()
+          : 0;
+
+        setCheckResult({
+          postId,
+          currentStatus: result.status,
+          threadsPostId: result.threadsPostId || null,
+          publishedAt: result.publishedAt ? new Date(result.publishedAt) : null,
+          error: result.error || null,
+          timeStuck,
+        });
+
+        if (result.status === "PUBLISHED") {
+          setState("success");
+        } else if (result.status === "FAILED") {
+          setState("failed");
+        } else if (result.status === "PUBLISHING") {
+          setState("stuck");
+        } else {
+          setState("checking");
+        }
+      })
+      .catch((error: unknown) => {
+        console.error("Failed to check post status:", error);
+        setState("stuck");
+      });
+  }, [postId, startedAt]);
+
   useEffect(() => {
     checkPostStatus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [post._id]);
-
-  const checkPostStatus = async () => {
-    try {
-      setState("checking");
-      const result = await postsApi.getPost(post._id);
-
-      const timeStuck = post.publishingProgress?.startedAt
-        ? Date.now() - new Date(post.publishingProgress.startedAt).getTime()
-        : 0;
-
-      const checkResult: BackendCheckResult = {
-        postId: post._id,
-        currentStatus: result.status,
-        threadsPostId: result.threadsPostId || null,
-        publishedAt: result.publishedAt ? new Date(result.publishedAt) : null,
-        error: result.error || null,
-        timeStuck,
-      };
-
-      setCheckResult(checkResult);
-
-      // Determine state based on backend check
-      if (result.status === "PUBLISHED") {
-        setState("success");
-      } else if (result.status === "FAILED") {
-        setState("failed");
-      } else if (result.status === "PUBLISHING") {
-        setState("stuck");
-      }
-    } catch (error) {
-      console.error("Failed to check post status:", error);
-      setState("stuck");
-    }
-  };
+  }, [checkPostStatus]);
 
   const handleSync = async () => {
     if (!checkResult) return;
@@ -125,6 +126,7 @@ export const StuckPostRecoveryModal: React.FC<StuckPostRecoveryModalProps> = ({
   };
 
   const handleRefresh = () => {
+    setState("checking");
     checkPostStatus();
   };
 

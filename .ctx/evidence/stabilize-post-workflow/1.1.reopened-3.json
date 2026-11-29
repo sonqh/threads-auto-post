@@ -1,0 +1,27 @@
+{
+  "at": "2026-11-28T18:42:56.025Z",
+  "bundle_chars": 4338,
+  "files": {
+    "apps/backend/src/routes/posts.ts": "3717352843dbe93c9acca3609e716151a5deffcc4f74595d6c8ee25d80f8457b",
+    "apps/backend/src/services/PostService.ts": "ac1e817000f2121367a3531e72ad42f083b1aeb56dee7055c42ce0be83a78ca9",
+    "apps/backend/tests/integration/PostService.test.ts": "19b187e2e198c9c57350f2274dc970299bda3ab814a0cf8851a854c303bb1d52",
+    "apps/frontend/src/components/EditPostModal.tsx": "0a68362b509f5fdbece23e3c12aea069bef13d0c956aeee13fc7bc359894b723",
+    "apps/frontend/src/components/PostsList.tsx": "77e883681b7b06d83edb6b869a87a2cb5b5156b811eb705dcbdb18a6d7ad54ff"
+  },
+  "kind": "command",
+  "reason": "Refresh verification after the dependency and logging updates",
+  "reqs": [
+    "REQ-POST-001",
+    "REQ-POST-002",
+    "REQ-POST-003"
+  ],
+  "started_at": "2026-11-28T18:42:40.698Z",
+  "task": "stabilize-post-workflow/1.1",
+  "tool_version": "0.6.0",
+  "verify": {
+    "command": "npm run build --workspaces && npm run lint -w apps/frontend && npm run test:integration:isolated",
+    "exit": 0,
+    "stderr_tail": "<empty line>\nstderr | unknown test\n.env file not found at ./apps/backend/.env, trying current directory\nNo .env file found, using environment variables only\n⚠️  THREADS_CLIENT_ID and THREADS_CLIENT_SECRET are not configured. OAuth flow will not work. Users will need to manually enter credentials or use legacy mode with THREADS_ACCESS_TOKEN.\n\nstderr | unknown test\n<empty line>\nstderr | unknown test\n<empty line>\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice",
+    "stdout_sha256": "9afea47aacb6b1881e26a37e1c8871168374a6897feb8799825e6861cf17a848"
+  }
+}

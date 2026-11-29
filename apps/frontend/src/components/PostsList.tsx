@@ -71,8 +71,14 @@ export const PostsList: React.FC = () => {
   const [linksModalPost, setLinksModalPost] = useState<Post | null>(null);
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingPost, setEditingPost] = useState<Post | null>(null);
-  const [showSchedulerModal, setShowSchedulerModal] = useState(false);
-  const [schedulingPostId, setSchedulingPostId] = useState<string | null>(null);
+  const [scheduleTarget, setScheduleTarget] = useState<{
+    postId: string;
+    accountId: string | null;
+  } | null>(null);
+  const schedulingPostId =
+    scheduleTarget && scheduleTarget.accountId === selectedAccountId
+      ? scheduleTarget.postId
+      : null;
   const [showBulkSchedulerModal, setShowBulkSchedulerModal] = useState(false);
   const [selectedPosts, setSelectedPosts] = useState<Set<string>>(new Set());
   const [pageSize, setPageSize] = useState(limit);
@@ -139,13 +145,10 @@ export const PostsList: React.FC = () => {
     }
   }, [credentials, selectedStatus, page]); // Refresh counts when status or page changes
 
-  // Close scheduler modal when account changes to prevent stale accountId
-  useEffect(() => {
-    if (showSchedulerModal) {
-      setShowSchedulerModal(false);
-      setSchedulingPostId(null);
-    }
-  }, [selectedAccountId, showSchedulerModal]);
+  const handleAccountChange = (accountId: string) => {
+    if (accountId !== selectedAccountId) setScheduleTarget(null);
+    setSelectedAccount(accountId);
+  };
 
   // Calculate pagination
   const totalPages = Math.ceil(total / pageSize);
@@ -511,16 +514,15 @@ export const PostsList: React.FC = () => {
     [fetchPosts, selectedStatus, page, selectedAccountId],
   );
 
-  const handleSchedule = useCallback((postId: string) => {
-    setSchedulingPostId(postId);
-    setShowSchedulerModal(true);
-  }, []);
+  const handleSchedule = useCallback(
+    (postId: string) => setScheduleTarget({ postId, accountId: selectedAccountId }),
+    [selectedAccountId],
+  );
 
   const handleSchedulerSubmit = useCallback(
     async (config: ScheduleConfig) => {
       if (!schedulingPostId) return;
 
-      // Get the LATEST selectedAccountId value at submit time, not from closure
       const currentAccountId = selectedAccountId;
 
       try {
@@ -571,8 +573,7 @@ export const PostsList: React.FC = () => {
           undefined,
           selectedAccountId || undefined,
         );
-        setShowSchedulerModal(false);
-        setSchedulingPostId(null);
+        setScheduleTarget((target) => (target === scheduleTarget ? null : target));
       } catch (error) {
         console.error("PostsList: Failed to schedule:", error);
         alert("Failed to schedule post. Please try again.");
@@ -580,6 +581,7 @@ export const PostsList: React.FC = () => {
     },
     [
       schedulingPostId,
+      scheduleTarget,
       schedulePost,
       fetchPosts,
       selectedStatus,
@@ -809,7 +811,7 @@ export const PostsList: React.FC = () => {
                 variant={!selectedAccountId ? "default" : "outline"}
                 size="sm"
                 className="flex items-center gap-2 whitespace-nowrap"
-                onClick={() => setSelectedAccount("")}
+                onClick={() => handleAccountChange("")}
               >
                 <Users className="h-4 w-4" />
                 All
@@ -835,7 +837,7 @@ export const PostsList: React.FC = () => {
                   }
                   size="sm"
                   className="flex items-center gap-2 whitespace-nowrap"
-                  onClick={() => setSelectedAccount(account.id)}
+                  onClick={() => handleAccountChange(account.id)}
                 >
                   <UserCircle className="h-4 w-4" />
                   {account.accountName || account.threadsUserId}
@@ -867,7 +869,7 @@ export const PostsList: React.FC = () => {
             <Select
               value={selectedAccountId || "all-accounts"}
               onValueChange={(id) =>
-                setSelectedAccount(id === "all-accounts" ? "" : id)
+                handleAccountChange(id === "all-accounts" ? "" : id)
               }
             >
               <SelectTrigger>
@@ -1051,11 +1053,8 @@ export const PostsList: React.FC = () => {
 
         {/* Scheduler Modal */}
         <SchedulerModal
-          isOpen={showSchedulerModal}
-          onClose={() => {
-            setShowSchedulerModal(false);
-            setSchedulingPostId(null);
-          }}
+          isOpen={schedulingPostId !== null}
+          onClose={() => setScheduleTarget(null)}
           onSchedule={handleSchedulerSubmit}
           selectedAccount={credentials.find((c) => c.id === selectedAccountId)}
         />

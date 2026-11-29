@@ -1,18 +1,16 @@
-FROM docker.io/library/node:20-alpine AS builder
+FROM docker.io/library/node:24-alpine AS builder
 
 WORKDIR /app
 
 # Copy package files (root and workspace)
-COPY package*.json ./
-COPY turbo.json ./
-COPY apps/frontend/package*.json ./apps/frontend/
-COPY apps/backend/package*.json ./apps/backend/
+COPY package.json package-lock.json tsconfig.json ./
+COPY apps/frontend/package.json ./apps/frontend/
 
 # Install dependencies
-RUN npm install
+RUN npm ci --workspace=@thread-auto-post/frontend
 
 # Copy source code
-COPY . .
+COPY apps/frontend ./apps/frontend
 
 # Build the frontend
 RUN npm run build --workspace=@thread-auto-post/frontend
