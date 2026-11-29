@@ -48,6 +48,7 @@ async function cleanupStuckPosts(timeoutSeconds: number = DEFAULT_TIMEOUT_SECOND
     // Find all posts stuck in PUBLISHING status
     const stuckPosts = await Post.find({
       status: PostStatus.PUBLISHING,
+      publishingExecutionId: null,
     });
 
     stats.total = stuckPosts.length;

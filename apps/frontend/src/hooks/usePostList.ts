@@ -16,10 +16,11 @@ export const usePostList = (initialStatus?: PostStatusType) => {
       status?: PostStatusType | string,
       pageNum = 0,
       pageLimit?: number,
-      accountId?: string
+      accountId?: string,
+      quiet = false,
     ) => {
       const request = ++latestRequest.current;
-      setLoading(true);
+      if (!quiet) setLoading(true);
       setError(null);
       try {
         const finalLimit = pageLimit ?? limit;

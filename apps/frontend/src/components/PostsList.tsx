@@ -349,42 +349,37 @@ export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }
       try {
         await publish(postId, post, target.id);
 
-        // Wait a bit for the backend to process, then poll for updated status
-        let attempts = 0;
-        const maxAttempts = 15; // 15 attempts = ~7.5 seconds max wait
-
-        while (attempts < maxAttempts) {
-          await new Promise((resolve) => setTimeout(resolve, 500)); // Wait 500ms
-
-          const result = await postsApi.getPost(postId);
-          if (result.status === "PUBLISHED" || result.status === "FAILED") {
-            // Post is done processing, refresh the list
-            await fetchPosts(
-              selectedStatus || undefined,
-              page,
-              undefined,
-              selectedAccountId || undefined,
-            );
-            return;
-          }
-
-          attempts++;
-        }
-
-        // Timeout - just refresh anyway
-        await fetchPosts(
-          selectedStatus || undefined,
-          page,
-          undefined,
-          selectedAccountId || undefined,
-        );
+        setActionNotice(`Queued for ${target.accountName}. Follow progress in Posts.`);
+        await fetchPosts(selectedStatus || undefined, page, undefined, selectedAccountId || undefined, true);
       } catch (error) {
-        console.error("Failed to publish:", error);
-        alert("Failed to publish post. Please try again.");
+        setActionNotice(getApiErrorMessage(error, "Could not queue the post."));
       }
     },
     [posts, publish, fetchPosts, selectedStatus, page, selectedAccountId, targetForPost],
   );
+
+  const hasPendingPublications = posts.some((post) =>
+    post.status === PostStatus.PUBLISHING ||
+    (post.status === PostStatus.SCHEDULED && Boolean(post.publishingExecutionId)),
+  );
+
+  useEffect(() => {
+    if (!hasPendingPublications || loading) return;
+    const timer = setInterval(() => {
+      void fetchPosts(selectedStatus || undefined, page, undefined, selectedAccountId || undefined, true);
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [hasPendingPublications, loading, fetchPosts, selectedStatus, page, selectedAccountId]);
+
+  async function retryPublication(postId: string) {
+    try {
+      await postsApi.retryPost(postId);
+      setActionNotice("Publishing retry requested.");
+      await fetchPosts(selectedStatus || undefined, page, undefined, selectedAccountId || undefined, true);
+    } catch (error: unknown) {
+      setActionNotice(getApiErrorMessage(error, "Could not retry the post."));
+    }
+  }
 
   const handleFixStuck = useCallback(
     async (postId: string) => {
@@ -784,6 +779,7 @@ export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }
               onSelectPost={handleSelectPost}
               onEditPost={handleEditPost}
               onPublish={handlePublish}
+              onRetryPublish={retryPublication}
               onSchedule={handleSchedule}
               onCancel={handleCancel}
               onDelete={handleDeletePost}

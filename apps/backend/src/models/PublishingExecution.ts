@@ -10,6 +10,7 @@ export interface PublishingExecutionData {
   occurrenceAt?: Date;
   revision: Date;
   backoffMs?: number;
+  legacy?: boolean;
   snapshot: {
     content: string;
     mediaUrls: string[];
@@ -44,6 +45,7 @@ const publishingExecution = new Schema<PublishingExecutionData>({
   occurrenceAt: Date,
   revision: { type: Date, required: true },
   backoffMs: Number,
+  legacy: Boolean,
   snapshot: { type: snapshot, required: true },
   state: { type: String, enum: ["QUEUED", "RUNNING", "SUCCEEDED", "FAILED", "REVIEW", "CANCELLED"], required: true },
   queuedAt: Date,

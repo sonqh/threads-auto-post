@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isAxiosError } from "axios";
 import { ThreadsAdapter } from "../adapters/ThreadsAdapter.js";
 import { log } from "../config/logger.js";
-import { type IPost } from "../models/Post.js";
+import { CommentStatus, Post, PostStatus, type IPost } from "../models/Post.js";
 import {
   PublishingExecution, type PublishingExecutionData,
   type PublishingExecutionDocument, type PublishingState,
@@ -10,6 +10,7 @@ import {
 import { CredentialStatus } from "../models/ThreadsCredential.js";
 import { postQueue } from "../queue/postQueue.js";
 import { threadsService } from "./ThreadsService.js";
+import { nextScheduledOccurrence } from "./scheduleOccurrences.js";
 
 const leaseMs = 15 * 60_000;
 
@@ -79,18 +80,19 @@ export class PublishingService {
     accountId?: string;
     occurrenceAt?: Date;
     backoffMs?: number;
+    legacy?: boolean;
   } = {}): Promise<PublishingExecutionDocument> {
-    const { occurrenceAt, backoffMs } = options;
+    const { occurrenceAt, backoffMs, legacy } = options;
     const accountId = options.accountId ?? post.threadsAccountId?.toString();
     const postId = String(post._id);
     const source = occurrenceAt ? "schedule" : "manual";
-    const id = occurrenceAt
-      ? `${postId}-${accountId ?? "legacy"}-${occurrenceAt.getTime()}`
-      : `${postId}-manual-${post.updatedAt.getTime()}`;
+    const id = post.publishingExecutionId ?? (occurrenceAt
+      ? `${postId}-${accountId ?? "legacy"}-${occurrenceAt.getTime()}-${post.updatedAt.getTime()}`
+      : `${postId}-manual-${post.updatedAt.getTime()}`);
     const execution = await PublishingExecution.findOneAndUpdate(
       { _id: id },
       { $setOnInsert: {
-        _id: id, postId, accountId, occurrenceAt, revision: post.updatedAt, backoffMs, source,
+        _id: id, postId, accountId, occurrenceAt, revision: post.updatedAt, backoffMs, legacy, source,
         state: "QUEUED",
         snapshot: {
           content: post.content,
@@ -104,8 +106,96 @@ export class PublishingService {
     if (execution.accountId !== accountId) {
       throw new Error("This draft already has a publishing request for another account");
     }
-    if (execution.state === "QUEUED" && !execution.queuedAt) await this.tryEnqueue(execution);
+    if (execution.state === "QUEUED" && !execution.queuedAt) {
+      if (!await this.reservePost(execution)) throw new Error("The post changed before it could be queued");
+      if (!legacy) await this.tryEnqueue(execution);
+    }
     return execution;
+  }
+
+  private async reservePost(execution: PublishingExecutionData): Promise<boolean> {
+    const result = await Post.updateOne({
+      _id: execution.postId,
+      publishingExecutionId: null,
+      updatedAt: execution.revision,
+      status: execution.source === "manual" ? PostStatus.DRAFT
+        : execution.legacy ? { $in: [PostStatus.SCHEDULED, PostStatus.PUBLISHING] } : PostStatus.SCHEDULED,
+      ...(execution.occurrenceAt && { scheduledAt: execution.occurrenceAt }),
+    }, {
+      $set: {
+        publishingExecutionId: execution._id,
+        jobId: publishingJobId(execution._id),
+        publishingProgress: { status: "pending", currentStep: "Queued for publishing" },
+        ...(execution.source === "manual" && { status: PostStatus.PUBLISHING }),
+        ...(execution.accountId && { threadsAccountId: execution.accountId }),
+      },
+    });
+    if (!result.modifiedCount && execution.state === "QUEUED" && !execution.finishedAt) {
+      const retry = await Post.updateOne({
+        _id: execution.postId, publishingExecutionId: execution._id,
+        status: PostStatus.FAILED, publishingNeedsReview: { $ne: true },
+      }, {
+        $set: { status: PostStatus.PUBLISHING, publishingProgress: { status: "pending", currentStep: "Queued to retry" } },
+        $unset: { error: 1 },
+      });
+      if (retry.modifiedCount) return true;
+    }
+    return result.modifiedCount > 0 || Boolean(await Post.exists({
+      _id: execution.postId, publishingExecutionId: execution._id,
+      status: { $in: [PostStatus.SCHEDULED, PostStatus.PUBLISHING] },
+    }));
+  }
+
+  async retry(executionId: string): Promise<boolean> {
+    const execution = await PublishingExecution.findOneAndUpdate({
+      _id: executionId, state: "FAILED", platformPostId: null,
+    }, {
+      $set: { state: "QUEUED" },
+      $unset: { error: 1, sendStartedAt: 1, containerId: 1, queuedAt: 1, finishedAt: 1, projectedAt: 1 },
+    }, { new: true });
+    if (!execution) return false;
+    const post = await Post.updateOne({
+      _id: execution.postId, publishingExecutionId: execution._id, status: PostStatus.FAILED,
+    }, {
+      $set: { status: PostStatus.PUBLISHING, publishingProgress: {
+        status: "pending", currentStep: "Queued to retry",
+      } },
+      $unset: { error: 1 },
+    });
+    if (!post.modifiedCount && !await Post.exists({
+      _id: execution.postId, publishingExecutionId: execution._id, status: PostStatus.PUBLISHING,
+    })) {
+      await PublishingExecution.updateOne({ _id: executionId, state: "QUEUED" }, {
+        $set: { state: "FAILED", finishedAt: new Date() },
+      });
+      return false;
+    }
+    await this.tryEnqueue(execution);
+    return true;
+  }
+
+  async acceptLegacy(post: IPost, jobId: string, attemptsMade: number, accountId?: string) {
+    if (post.publishingExecutionId) return post.publishingExecutionId;
+    if (!post.scheduledAt || post.threadsPostId ||
+        (accountId && post.threadsAccountId && post.threadsAccountId.toString() !== accountId)) return undefined;
+    if (post.status === PostStatus.SCHEDULED && post.scheduledAt > new Date()) return undefined;
+    const queued = post.status === PostStatus.PUBLISHING && post.jobId === jobId &&
+      post.publishingProgress?.currentStep?.startsWith("Queued for publishing") && !attemptsMade;
+
+    if (post.status === PostStatus.PUBLISHING && !queued) {
+      await Post.updateOne({ _id: post._id, publishingExecutionId: null, status: PostStatus.PUBLISHING }, {
+        $set: {
+          status: PostStatus.FAILED, publishingNeedsReview: true,
+          error: "An older publishing job may already have reached Threads. Verify the result.",
+        },
+      });
+      return undefined;
+    }
+    if (post.status !== PostStatus.SCHEDULED && !queued) return undefined;
+    if (post.jobId && post.jobId !== jobId) return undefined;
+    return (await this.accept(post, {
+      occurrenceAt: post.scheduledAt, accountId, legacy: true,
+    }))._id;
   }
 
   async recoverQueue(now = new Date()): Promise<void> {
@@ -115,7 +205,17 @@ export class PublishingService {
         { state: "RUNNING", leaseUntil: { $lte: now } },
       ],
     }).sort({ queuedAt: 1 }).limit(50);
-    await Promise.all(pending.map((execution) => this.tryEnqueue(execution)));
+    await Promise.all(pending.map(async (execution) => {
+      if (await this.reservePost(execution)) await this.tryEnqueue(execution);
+      else await PublishingExecution.updateOne(
+        { _id: execution._id, state: execution.state, leaseId: execution.leaseId ?? null },
+        { $set: { state: "CANCELLED", finishedAt: now }, $unset: { leaseId: 1, leaseUntil: 1 } },
+      );
+    }));
+    const unprojected = await PublishingExecution.find({
+      state: { $in: ["SUCCEEDED", "FAILED", "REVIEW"] }, projectedAt: null,
+    }).sort({ finishedAt: 1 }).limit(50);
+    await Promise.all(unprojected.map((execution) => this.project(execution)));
   }
 
   private async tryEnqueue(execution: PublishingExecutionData): Promise<void> {
@@ -145,6 +245,21 @@ export class PublishingService {
       $set: { state: "RUNNING", leaseId, leaseUntil: new Date(now.getTime() + leaseMs) },
     }, { new: true });
     if (!execution) return null;
+
+    // The schedule and cancellation paths use the same post document for this claim.
+    const claimed = await Post.updateOne({
+      _id: execution.postId,
+      publishingExecutionId: execution._id,
+      publishingDispatchId: { $in: [null, execution._id] },
+      status: { $in: [PostStatus.SCHEDULED, PostStatus.PUBLISHING] },
+      ...(execution.occurrenceAt && { scheduledAt: execution.occurrenceAt }),
+    }, {
+      $set: {
+        publishingDispatchId: execution._id, status: PostStatus.PUBLISHING,
+        publishingProgress: { status: "publishing", startedAt: now, currentStep: "Publishing to Threads" },
+      },
+    });
+    if (!claimed.matchedCount) return this.finish(execution, "CANCELLED");
 
     let adapter: PublishingAdapter;
     try {
@@ -205,16 +320,55 @@ export class PublishingService {
     return result.modifiedCount > 0;
   }
 
-  private finish(
+  private async finish(
     execution: PublishingExecutionDocument,
     state: PublishingState,
     error?: string,
     platformPostId?: string,
   ) {
-    return PublishingExecution.findOneAndUpdate({ _id: execution._id, leaseId: execution.leaseId }, {
+    const finished = await PublishingExecution.findOneAndUpdate({ _id: execution._id, leaseId: execution.leaseId }, {
       $set: { state, finishedAt: new Date(), error, platformPostId },
       $unset: { leaseId: 1, leaseUntil: 1 },
     }, { new: true });
+    if (finished && state !== "CANCELLED") await this.project(finished);
+    return finished;
+  }
+
+  private async project(execution: PublishingExecutionData): Promise<void> {
+    const selector = { _id: execution.postId, publishingDispatchId: execution._id };
+    const post = await Post.findOne(selector);
+    if (post) {
+      const success = execution.state === "SUCCEEDED";
+      const next = success && execution.occurrenceAt && post.scheduleConfig
+        ? nextScheduledOccurrence(post.scheduleConfig, new Date(Math.max(
+          execution.occurrenceAt.getTime(), execution.finishedAt?.getTime() ?? Date.now(),
+        )))
+        : undefined;
+      await Post.updateOne(selector, {
+        $set: {
+          status: next ? PostStatus.SCHEDULED : success ? PostStatus.PUBLISHED : PostStatus.FAILED,
+          publishingNeedsReview: execution.state === "REVIEW",
+          publishingProgress: {
+            status: success ? "published" : "failed", completedAt: execution.finishedAt,
+            currentStep: execution.state === "REVIEW" ? "Verify result on Threads" : success ? "Published" : "Publishing failed",
+            error: execution.error,
+          },
+          ...(success ? {
+            threadsPostId: execution.platformPostId, publishedAt: execution.finishedAt,
+            commentStatus: execution.snapshot.comment?.trim() ? CommentStatus.PENDING : CommentStatus.NONE,
+          } : { error: execution.error }),
+          ...(next && { scheduledAt: next }),
+        },
+        $unset: {
+          publishingDispatchId: 1,
+          ...(next && { publishingExecutionId: 1, jobId: 1 }),
+          ...(success && { error: 1, commentError: 1, threadsCommentId: 1, commentRetryCount: 1 }),
+        },
+      });
+    }
+    await PublishingExecution.updateOne({ _id: execution._id, state: execution.state }, {
+      $set: { projectedAt: new Date() },
+    });
   }
 }
 

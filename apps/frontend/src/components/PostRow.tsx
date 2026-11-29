@@ -2,6 +2,7 @@ import {
   Calendar,
   Edit2,
   Play,
+  RotateCcw,
   Square,
   Trash2,
   Zap,
@@ -33,6 +34,7 @@ interface PostRowProps {
   onSelect: (id: string) => void;
   onEdit: (post: Post) => void;
   onPublish: (postId: string) => void;
+  onRetryPublish: (postId: string) => void;
   onSchedule: (postId: string) => void;
   onCancel: (postId: string) => void;
   onDelete: (postId: string) => void;
@@ -50,6 +52,7 @@ export const PostRow: React.FC<PostRowProps> = ({
   onSelect,
   onEdit,
   onPublish,
+  onRetryPublish,
   onSchedule,
   onCancel,
   onDelete,
@@ -61,7 +64,7 @@ export const PostRow: React.FC<PostRowProps> = ({
 }) => {
   const [showRecoveryModal, setShowRecoveryModal] = useState(false);
   const [publishingElapsed, setPublishingElapsed] = useState<number>();
-  const isStuckPublishing = post.status === "PUBLISHING" && (publishingElapsed ?? 0) > 120;
+  const isStuckPublishing = !post.publishingExecutionId && post.status === "PUBLISHING" && (publishingElapsed ?? 0) > 120;
 
   // Enhanced status badge with modern design
   const getStatusBadge = (status: PostStatusType): string => {
@@ -193,7 +196,7 @@ export const PostRow: React.FC<PostRowProps> = ({
               <span aria-hidden="true" className="text-sm">
                 {getStatusIcon(post.status as PostStatusType)}
               </span>
-              <span>{post.status}</span>
+              <span>{post.publishingNeedsReview ? "Verify on Threads" : post.status}</span>
             </span>
 
             {/* Compact Progress Indicator (Publishing only) */}
@@ -357,6 +360,12 @@ export const PostRow: React.FC<PostRowProps> = ({
               </Button>
             )}
 
+            {post.status === "FAILED" && !post.publishingNeedsReview && (!post.threadsPostId || post.publishingExecutionId) && (
+              <Button size="sm" variant="ghost" aria-label="Retry publishing" onClick={() => onRetryPublish(post._id)}>
+                <RotateCcw aria-hidden="true" className="size-4" />
+              </Button>
+            )}
+
             {canPublish && (
               <Button
                 variant="ghost"
@@ -397,6 +406,7 @@ export const PostRow: React.FC<PostRowProps> = ({
             <Button
               variant="ghost"
               size="sm"
+              disabled={post.status === "PUBLISHING"}
               aria-label="Delete post"
               onClick={() => onDelete(post._id)}
               className="size-10 p-0 lg:size-8 text-red-600 hover:text-red-700"

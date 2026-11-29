@@ -40,6 +40,8 @@ export interface Post {
   commentStatus?: "NONE" | "PENDING" | "POSTING" | "POSTED" | "FAILED";
   commentError?: string;
   threadsPostId?: string;
+  publishingExecutionId?: string;
+  publishingNeedsReview?: boolean;
   threadsAccountId?: string;
   scheduledAt?: string | Date;
   scheduleConfig?: ScheduleConfig;

@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PublishingExecution } from "../../src/models/PublishingExecution.js";
 import { PublishingService, type PublishingAdapter } from "../../src/services/PublishingService.js";
+import { Post, PostStatus, SchedulePattern } from "../../src/models/Post.js";
+import { PostService } from "../../src/services/PostService.js";
+import { EventDrivenScheduler } from "../../src/services/EventDrivenScheduler.js";
+import { SchedulerService } from "../../src/services/SchedulerService.js";
 import { testSetup } from "./setup.js";
 
 function fakeThreads(): PublishingAdapter {
@@ -14,10 +18,7 @@ function fakeThreads(): PublishingAdapter {
 
 describe("durable publishing", () => {
   beforeAll(() => testSetup.setup());
-  beforeEach(async () => {
-    await testSetup.clearDatabase();
-    await PublishingExecution.deleteMany({});
-  });
+  beforeEach(() => testSetup.cleanup());
   afterAll(() => testSetup.teardown());
 
   // Covers: REQ-PUB-001, SCN-PUB-001-1
@@ -100,5 +101,83 @@ describe("durable publishing", () => {
     const execution = await service.accept(post);
     expect(await service.process(execution._id)).toMatchObject({ state: "SUCCEEDED", platformPostId: "confirmed-thread" });
     expect(adapter.sendContainerOnce).toHaveBeenCalledTimes(1);
+  });
+
+  // Covers: REQ-PUB-001, SCN-PUB-001-5
+  it("honors a cancellation after reservation and before dispatch", async () => {
+    const adapter = fakeThreads();
+    const service = new PublishingService(async () => adapter, async () => undefined);
+    const post = await testSetup.createMockPost({
+      status: PostStatus.SCHEDULED, scheduledAt: new Date(Date.now() - 1000),
+    });
+
+    const execution = await service.accept(post, { occurrenceAt: post.scheduledAt });
+    await new PostService().cancelSchedule(String(post._id));
+
+    expect(await service.process(execution._id)).toMatchObject({ state: "CANCELLED" });
+    expect(adapter.createPostContainer).not.toHaveBeenCalled();
+    expect(await Post.findById(post._id)).toMatchObject({ status: PostStatus.DRAFT });
+  });
+
+  // Covers: REQ-PUB-001, SCN-PUB-001-1
+  it("converges when polling and event schedulers see the same occurrence", async () => {
+    const post = await testSetup.createMockPost({
+      status: PostStatus.SCHEDULED, scheduledAt: new Date(Date.now() - 1000),
+    });
+    await Promise.all([
+      new EventDrivenScheduler().processDuePosts(),
+      new SchedulerService().processScheduledPosts(),
+    ]);
+
+    expect(await PublishingExecution.countDocuments({ postId: post._id })).toBe(1);
+    expect((await Post.findById(post._id))?.publishingExecutionId).toBeDefined();
+  });
+
+  // Covers: REQ-PUB-001
+  it("keeps a recurring schedule after success and reserves a new identity for the next date", async () => {
+    const service = new PublishingService(async () => fakeThreads(), async () => undefined);
+    const occurrenceAt = new Date("2030-01-17T02:00:00Z");
+    const post = await testSetup.createMockPost({
+      status: PostStatus.SCHEDULED,
+      scheduledAt: occurrenceAt,
+      scheduleConfig: {
+        pattern: SchedulePattern.DATE_RANGE,
+        scheduledAt: occurrenceAt,
+        time: "09:00",
+        timeZone: "Asia/Ho_Chi_Minh",
+        endDate: new Date("2030-01-20T16:59:59Z"),
+      },
+    });
+    const first = await service.accept(post, { occurrenceAt });
+    await service.process(first._id);
+    const next = await new PostService().getPost(String(post._id));
+
+    expect(next.status).toBe(PostStatus.SCHEDULED);
+    expect(next.scheduledAt?.toISOString()).toBe("2030-01-18T02:00:00.000Z");
+    expect(next.threadsPostId).toBe("thread-1");
+    const second = await service.accept(next, { occurrenceAt: next.scheduledAt });
+    expect(second._id).not.toBe(first._id);
+  });
+
+  // Covers: REQ-PUB-001
+  it("adopts a legacy job that was queued and leaves an ambiguous legacy job in review", async () => {
+    const service = new PublishingService(async () => fakeThreads(), async () => undefined);
+    const post = await testSetup.createMockPost({
+      status: PostStatus.PUBLISHING,
+      scheduledAt: new Date(Date.now() - 60_000),
+      jobId: "scheduled-old",
+      publishingProgress: { status: "publishing", currentStep: "Queued for publishing..." },
+    });
+
+    const accepted = await service.acceptLegacy(post, "scheduled-old", 0);
+    expect(accepted).toBeDefined();
+    const ambiguous = await testSetup.createMockPost({
+      status: PostStatus.PUBLISHING,
+      scheduledAt: new Date(Date.now() - 60_000),
+      jobId: "scheduled-stalled",
+      publishingProgress: { status: "publishing", currentStep: "Publishing..." },
+    });
+    expect(await service.acceptLegacy(ambiguous, "scheduled-stalled", 1)).toBeUndefined();
+    expect(await Post.findById(ambiguous._id)).toMatchObject({ publishingNeedsReview: true });
   });
 });

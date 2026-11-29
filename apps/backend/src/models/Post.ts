@@ -69,6 +69,9 @@ export interface IPost extends Document {
 
   // Job tracking
   jobId?: string;
+  publishingExecutionId?: string;
+  publishingDispatchId?: string;
+  publishingNeedsReview?: boolean;
   publishingProgress?: {
     status: "pending" | "publishing" | "published" | "failed" | "ready_to_retry";
     startedAt?: Date;
@@ -163,6 +166,9 @@ const PostSchema = new Schema<IPost>(
     },
     publishedAt: { type: Date },
     jobId: { type: String },
+    publishingExecutionId: String,
+    publishingDispatchId: String,
+    publishingNeedsReview: Boolean,
     publishingProgress: {
       status: {
         type: String,

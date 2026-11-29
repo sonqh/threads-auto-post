@@ -18,6 +18,8 @@ export interface Post {
   status: "DRAFT" | "PUBLISHING" | "SCHEDULED" | "PUBLISHED" | "FAILED";
   skipAI?: boolean;
   threadsPostId?: string;
+  publishingExecutionId?: string;
+  publishingNeedsReview?: boolean;
   postType: "TEXT" | "IMAGE" | "CAROUSEL" | "VIDEO";
   comment?: string;
   commentStatus?: "NONE" | "PENDING" | "POSTING" | "POSTED" | "FAILED";
@@ -167,10 +169,9 @@ export const postsApi = {
     id: string,
     accountId?: string,
   ): Promise<{
-    success: boolean;
-    threadsPostId?: string;
-    error?: string;
-    post?: Post;
+    success: true;
+    accepted: true;
+    executionId: string;
   }> {
     const response = await axios.post(
       `${API_BASE_URL}/posts/${id}/publish`,

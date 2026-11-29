@@ -6,6 +6,7 @@ import { createRedisConnection } from "../../src/config/redis.js";
 import { postQueue } from "../../src/queue/postQueue.js";
 import { schedulerQueue } from "../../src/queue/schedulerQueue.js";
 import { Post, PostStatus, PostType } from "../../src/models/Post.js";
+import { PublishingExecution } from "../../src/models/PublishingExecution.js";
 import { ThreadsCredential } from "../../src/models/ThreadsCredential.js";
 import dotenv from "dotenv";
 import { resolve } from "path";
@@ -46,6 +47,7 @@ export const testSetup = {
    */
   async clearDatabase() {
     await Post.deleteMany({});
+    await PublishingExecution.deleteMany({});
     await ThreadsCredential.deleteMany({});
   },
 

@@ -62,6 +62,9 @@ router.post("/:id/fix-stuck", async (req, res) => {
       });
     }
 
+    if (post.publishingExecutionId) {
+      return res.status(409).json({ error: "This execution is managed by the publishing worker." });
+    }
     // Check if post was actually published (has threadsPostId)
     if (post.threadsPostId) {
       // Post was published successfully, just update the status
@@ -157,8 +160,12 @@ router.post("/bulk-delete", async (req, res) => {
 router.post("/:id/publish", async (req, res) => {
   try {
     const { accountId } = req.body;
-    const post = await postService.publishPost(req.params.id, accountId);
-    res.json(post);
+    if (!isObjectIdOrHexString(req.params.id) ||
+        (accountId !== undefined && (typeof accountId !== "string" || !isObjectIdOrHexString(accountId)))) {
+      return res.status(400).json({ error: "Choose a valid post and Threads account." });
+    }
+    const accepted = await postService.publishPost(req.params.id, accountId);
+    res.status(202).json(accepted);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Unknown error";
     res.status(400).json({ error: message });
@@ -601,6 +608,7 @@ router.post("/fix/stuck-publishing", async (req, res) => {
     const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
     const stuckPosts = await Post.find({
       status: PostStatus.PUBLISHING,
+      publishingExecutionId: null,
       updatedAt: { $lt: fiveMinutesAgo },
     });
 
