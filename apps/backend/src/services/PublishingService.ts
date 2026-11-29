@@ -8,7 +8,7 @@ import {
   type PublishingExecutionDocument, type PublishingState,
 } from "../models/PublishingExecution.js";
 import { CredentialStatus } from "../models/ThreadsCredential.js";
-import { postQueue } from "../queue/postQueue.js";
+import { postQueue, requirePublishingQueueReady } from "../queue/postQueue.js";
 import { threadsService } from "./ThreadsService.js";
 import { nextScheduledOccurrence } from "./scheduleOccurrences.js";
 import { recoverLegacyPublishing } from "./recoverLegacyPublishing.js";
@@ -17,7 +17,7 @@ const leaseMs = 15 * 60_000;
 
 export interface PublishingAdapter {
   createPostContainer(snapshot: PublishingExecutionData["snapshot"]): Promise<string>;
-  waitForContainerStatus(containerId: string, timeoutMs?: number): Promise<void>;
+  waitForContainerStatus(containerId: string, timeoutMs?: number): Promise<"PUBLISHED" | "FINISHED" | void>;
   sendContainerOnce(containerId: string): Promise<string>;
   checkContainerStatus(containerId: string): Promise<{
     status: string;
@@ -27,6 +27,8 @@ export interface PublishingAdapter {
 
 type AdapterFactory = (accountId?: string) => Promise<PublishingAdapter>;
 type Enqueue = (execution: PublishingExecutionData) => Promise<void>;
+type FailureReason = "account_unavailable" | "container_preparation_failed" | "container_rejected"
+  | "container_id_missing" | "published_id_missing" | "send_unconfirmed";
 
 export function publishingJobId(executionId: string): string {
   return `publish-${executionId}`;
@@ -48,6 +50,7 @@ export async function threadsAdapterForAccount(accountId?: string): Promise<Thre
 }
 
 async function enqueueExecution(execution: PublishingExecutionData): Promise<void> {
+  requirePublishingQueueReady();
   const id = publishingJobId(execution._id);
   const existing = await postQueue.getJob(id);
   if (existing) {
@@ -224,8 +227,11 @@ export class PublishingService {
         }),
       ]);
       await PublishingExecution.updateOne({ _id: execution._id }, { $set: { queuedAt: new Date() } });
-    } catch {
-      log.warn("Publishing request saved. Queue recovery will retry.", { executionId: execution._id });
+    } catch (error: unknown) {
+      log.debug("Publishing enqueue deferred", {
+        executionId: execution._id,
+        error: message(error, "Could not enqueue publishing job"),
+      });
     } finally {
       clearTimeout(timer);
     }
@@ -268,7 +274,7 @@ export class PublishingService {
       adapter = await this.adapterFor(execution.accountId);
     } catch (error: unknown) {
       return this.finish(execution, execution.sendStartedAt ? "REVIEW" : "FAILED",
-        message(error, "Could not use the selected Threads account"));
+        message(error, "Could not use the selected Threads account"), undefined, "account_unavailable");
     }
 
     if (execution.sendStartedAt) return this.reconcile(execution, adapter);
@@ -278,9 +284,15 @@ export class PublishingService {
         containerId = await adapter.createPostContainer(execution.snapshot);
         if (!await this.checkpoint(execution, { containerId })) return null;
       }
-      await adapter.waitForContainerStatus(containerId);
+      if (await adapter.waitForContainerStatus(containerId) === "PUBLISHED") {
+        execution.containerId = containerId;
+        // Persist the observed send before reconciliation so a restarted worker also reconciles.
+        if (!await this.checkpoint(execution, { sendStartedAt: new Date() })) return null;
+        return this.reconcile(execution, adapter, undefined, true);
+      }
     } catch (error: unknown) {
-      return this.finish(execution, "FAILED", message(error, "Threads could not prepare the post"));
+      return this.finish(execution, "FAILED", message(error, "Threads could not prepare the post"),
+        undefined, "container_preparation_failed");
     }
 
     if (!await this.checkpoint(execution, { sendStartedAt: new Date() })) return null;
@@ -295,23 +307,30 @@ export class PublishingService {
     return this.finish(execution, "SUCCEEDED", undefined, platformPostId);
   }
 
-  private async reconcile(execution: PublishingExecutionDocument, adapter: PublishingAdapter, error?: string) {
-    if (!execution.containerId) return this.finish(execution, "REVIEW", "Threads container ID is missing");
+  private async reconcile(
+    execution: PublishingExecutionDocument, adapter: PublishingAdapter, error?: string, knownPublished = false,
+  ) {
+    if (!execution.containerId) {
+      return this.finish(execution, "REVIEW", "Threads container ID is missing", undefined, "container_id_missing");
+    }
     try {
       const receipt = await adapter.checkContainerStatus(execution.containerId);
       if (receipt.status === "PUBLISHED" && receipt.platformPostId) {
         return this.finish(execution, "SUCCEEDED", undefined, receipt.platformPostId);
       }
-      if (receipt.status === "EXPIRED" || receipt.status === "ERROR") {
-        return this.finish(execution, "FAILED", error ?? "Threads reports that the container could not publish");
+      if (!knownPublished && (receipt.status === "EXPIRED" || receipt.status === "ERROR")) {
+        return this.finish(execution, "FAILED", error ?? "Threads reports that the container could not publish",
+          undefined, "container_rejected");
       }
-      if (receipt.status === "PUBLISHED") {
-        return this.finish(execution, "REVIEW", "Threads marked the container published. Verify the published post ID.");
-      }
+      knownPublished ||= receipt.status === "PUBLISHED";
     } catch {
       // The publish request may have reached Threads even when both responses fail.
     }
-    return this.finish(execution, "REVIEW", error ?? "Verify the post on Threads before retrying.");
+    return knownPublished
+      ? this.finish(execution, "REVIEW", "Threads marked the container published. Verify the published post ID.",
+        undefined, "published_id_missing")
+      : this.finish(execution, "REVIEW", error ?? "Verify the post on Threads before retrying.",
+        undefined, "send_unconfirmed");
   }
 
   private async checkpoint(execution: PublishingExecutionDocument, fields: Partial<PublishingExecutionData>) {
@@ -327,6 +346,7 @@ export class PublishingService {
     state: PublishingState,
     error?: string,
     platformPostId?: string,
+    reason?: FailureReason,
   ) {
     const finished = await PublishingExecution.findOneAndUpdate({ _id: execution._id, leaseId: execution.leaseId }, {
       $set: {
@@ -335,7 +355,15 @@ export class PublishingService {
       },
       $unset: { leaseId: 1, leaseUntil: 1 },
     }, { new: true });
-    if (finished && state !== "CANCELLED") await this.project(finished);
+    if (finished) {
+      if (state !== "CANCELLED") await this.project(finished);
+      const fields = {
+        executionId: finished._id, postId: String(finished.postId), accountId: finished.accountId,
+        state, reason, dispatchAttempt: finished.dispatchAttempt, platformPostId, containerId: finished.containerId,
+      };
+      if (state === "FAILED" || state === "REVIEW") log.warn("Publishing outcome", fields);
+      else log.info("Publishing outcome", fields);
+    }
     return finished;
   }
 

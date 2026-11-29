@@ -85,10 +85,7 @@ class DatabaseConnectionManager {
     this.onConnectedCallback?.(this.options.mongoUrl);
   };
 
-  private onError = (): void => {
-    const error = new Error(
-      "Could not connect to MongoDB"
-    );
+  private onError = (error: Error): void => {
     this.options.onConnectionError?.(error, this.options.mongoUrl);
   };
 
@@ -123,7 +120,11 @@ export const connectDatabase = async (): Promise<void> => {
         log.info("Connecting to MongoDB");
       },
       onConnectionError: (error: Error) => {
-        log.error("Failed to connect to MongoDB", error);
+        log.error("MongoDB connection error", {
+          name: error.name,
+          code: "code" in error ? error.code : undefined,
+          error: error.message.replace(/mongodb(?:\+srv)?:\/\/[^\s]+/gi, "[redacted MongoDB URI]"),
+        });
       },
       onConnectionRetry: () => {
         log.warn("Retrying MongoDB connection");

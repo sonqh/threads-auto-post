@@ -35,7 +35,7 @@ services:
       - redis_data:/data
     networks:
       - app-network
-    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    command: redis-server --appendonly yes --maxmemory 192mb --maxmemory-policy noeviction
     deploy:
       resources:
         limits:

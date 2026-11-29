@@ -124,6 +124,22 @@ describe("durable publishing", () => {
     expect(adapter.sendContainerOnce).toHaveBeenCalledTimes(1);
   });
 
+  // Covers: REQ-PUB-001, SCN-PUB-001-3
+  it("records an already published container for review without sending again", async () => {
+    const adapter = fakeThreads();
+    adapter.waitForContainerStatus = vi.fn(async () => "PUBLISHED" as const);
+    adapter.checkContainerStatus = vi.fn(async () => ({ status: "ERROR" }));
+    const service = new PublishingService(async () => adapter, async () => undefined);
+    const post = await testSetup.createMockPost();
+    const execution = await service.accept(post);
+
+    expect(await service.process(execution._id)).toMatchObject({ state: "REVIEW" });
+    expect(adapter.checkContainerStatus).toHaveBeenCalledExactlyOnceWith("container-1");
+    expect(adapter.sendContainerOnce).not.toHaveBeenCalled();
+    expect(await service.retry(execution._id)).toBe(false);
+    expect(await Post.findById(post._id)).toMatchObject({ publishingNeedsReview: true });
+  });
+
   // Covers: REQ-PUB-001, SCN-PUB-001-5
   it("honors a cancellation after reservation and before dispatch", async () => {
     const adapter = fakeThreads();

@@ -1,7 +1,7 @@
-import { Queue, QueueEvents } from "bullmq";
-import { createRedisConnection } from "../config/redis.js";
+import { Queue } from "bullmq";
+import { createRedisConnection, reportQueueError } from "../config/redis.js";
 
-const connection = createRedisConnection();
+const connection = createRedisConnection(false);
 
 export const postQueue = new Queue("post-publishing", {
   connection,
@@ -21,16 +21,11 @@ export const postQueue = new Queue("post-publishing", {
   },
 });
 
-export const queueEvents = new QueueEvents("post-publishing", { connection });
+postQueue.on("error", (error) => reportQueueError(postQueue.name, error));
 
-// Log queue events
-queueEvents.on("completed", ({ jobId }) => {
-  console.log(` Job ${jobId} completed successfully`);
-});
-
-queueEvents.on("failed", ({ jobId, failedReason }) => {
-  console.error(`Job ${jobId} failed:`, failedReason);
-});
+export function requirePublishingQueueReady(): void {
+  if (connection.status !== "ready") throw new Error("Publishing queue is temporarily unavailable");
+}
 
 export const schedulePost = async (postId: string, scheduledAt: Date) => {
   const delay = scheduledAt.getTime() - Date.now();

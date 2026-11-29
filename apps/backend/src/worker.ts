@@ -1,8 +1,7 @@
 import { UnrecoverableError, Worker } from "bullmq";
-import dotenvConfig from "./config/dotenv.config.js";
 import { connectDatabase, disconnectDatabase } from "./config/database.js";
-import { log } from "./config/logger.js";
-import { createRedisConnection } from "./config/redis.js";
+import { log, logger } from "./config/logger.js";
+import { createRedisConnection, reportQueueError } from "./config/redis.js";
 import { CommentStatus, Post } from "./models/Post.js";
 import { PublishingExecution } from "./models/PublishingExecution.js";
 import { eventDrivenScheduler } from "./services/EventDrivenScheduler.js";
@@ -10,7 +9,7 @@ import { schedulerService } from "./services/SchedulerService.js";
 import { publishingService } from "./services/PublishingService.js";
 import { commentPublishingService } from "./services/CommentPublishingService.js";
 
-dotenvConfig.config();
+logger.defaultMeta = { process: "worker" };
 const connection = createRedisConnection();
 const useEventScheduler = process.env.USE_EVENT_DRIVEN_SCHEDULER === "true";
 
@@ -73,9 +72,20 @@ const schedulerWorker = new Worker("scheduler-meta", async () => {
   limiter: { max: 10, duration: 1000 },
 });
 
-worker.on("failed", (job, error) => log.error(`Publishing job ${job?.id} failed`, error));
-worker.on("error", (error) => log.error("Publishing worker error", error));
-schedulerWorker.on("error", (error) => log.error("Scheduler worker error", error));
+worker.on("failed", (job, error) => {
+  // PublishingService already records a persisted failure or review outcome.
+  if (error instanceof UnrecoverableError) return;
+  const maxAttempts = job?.opts.attempts ?? 1;
+  const attemptsMade = job?.attemptsMade ?? 1;
+  const fields = {
+    queue: worker.name, jobId: job?.id, postId: job?.data.postId, executionId: job?.data.executionId,
+    attemptsMade, maxAttempts, error: error.message,
+  };
+  if (attemptsMade < maxAttempts) log.warn("Publishing job attempt failed", fields);
+  else log.error("Publishing job exhausted retries", fields);
+});
+worker.on("error", (error) => reportQueueError(worker.name, error));
+schedulerWorker.on("error", (error) => reportQueueError(schedulerWorker.name, error));
 
 let recoveryTimer: ReturnType<typeof setInterval> | undefined;
 let recovering = false;

@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { isObjectIdOrHexString } from "mongoose";
+import { log } from "../config/logger.js";
 import { PostEditConflict, PostService } from "../services/PostService.js";
 import { commentPublishingService } from "../services/CommentPublishingService.js";
 import { monitoringService } from "../services/MonitoringService.js";
@@ -20,7 +21,6 @@ router.get("/", async (req, res) => {
       skip: Number(skip),
       accountId: accountId as string | undefined,
     };
-    console.log("options == ", options);
     const result = await postService.getPosts(options);
     res.json({
       posts: result.posts,
@@ -266,23 +266,14 @@ router.post("/bulk-schedule", async (req, res) => {
       ? parseAccountIds(accountIds)
       : accountId !== undefined ? parseAccountIds([accountId]) : undefined;
 
-    console.log(`\nBULK SCHEDULE REQUEST RECEIVED:`);
-    console.log(`   Post Count: ${postIds?.length || 0}`);
-    console.log(`   Start Time: ${startTime}`);
-    console.log(`   End Time: ${endTime}`);
-    console.log(`   Account ID: ${accountId || "default"}`);
-    console.log(`   Randomize Order: ${randomizeOrder || false}`);
-
     // Validate required fields
     if (!postIds || !Array.isArray(postIds) || postIds.length === 0) {
-      console.log(`Invalid request: postIds required`);
       return res.status(400).json({
         error: "postIds array is required and must not be empty",
       });
     }
 
     if (!startTime || !endTime) {
-      console.log(`Invalid request: missing time range`);
       return res.status(400).json({
         error: "startTime and endTime are required",
       });
@@ -293,19 +284,10 @@ router.post("/bulk-schedule", async (req, res) => {
     const endDate = new Date(endTime);
 
     if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
-      console.log(`Invalid date format`);
       return res.status(400).json({
         error: "Invalid date format for startTime or endTime",
       });
     }
-
-    console.log(`   Parsed Start: ${startDate.toISOString()}`);
-    console.log(`   Parsed End: ${endDate.toISOString()}`);
-    console.log(
-      `   Duration: ${Math.round(
-        (endDate.getTime() - startDate.getTime()) / 60000,
-      )} minutes`,
-    );
 
     // Call the bulk scheduling service
     const results = await postService.bulkScheduleWithRandomDistribution(
@@ -318,9 +300,6 @@ router.post("/bulk-schedule", async (req, res) => {
         accountIds: targets,
       },
     );
-
-    console.log(` Bulk schedule completed successfully`);
-    console.log(`   Scheduled ${results.length} posts`);
 
     // Return scheduled posts with timestamps
     res.json({
@@ -343,7 +322,7 @@ router.post("/bulk-schedule", async (req, res) => {
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Unknown error";
-    console.error(`Bulk schedule error: ${message}`);
+    log.debug("Bulk schedule rejected", { error: message });
     res.status(400).json({
       success: false,
       error: message,
@@ -356,12 +335,8 @@ router.post("/bulk-cancel", async (req, res) => {
   try {
     const { postIds } = req.body;
 
-    console.log(`\nBULK CANCEL REQUEST RECEIVED:`);
-    console.log(`   Post Count: ${postIds?.length || 0}`);
-
     // Validate required fields
     if (!postIds || !Array.isArray(postIds) || postIds.length === 0) {
-      console.log(`Invalid request: postIds required`);
       return res.status(400).json({
         error: "postIds array is required and must not be empty",
       });
@@ -369,11 +344,6 @@ router.post("/bulk-cancel", async (req, res) => {
 
     // Call the cancel scheduling service
     const results = await postService.cancelScheduledPosts(postIds);
-
-    console.log(` Bulk cancel completed successfully`);
-    console.log(`   Cancelled ${results.cancelled} posts`);
-    console.log(`   Already published ${results.alreadyPublished} posts`);
-    console.log(`   Not found ${results.notFound} posts`);
 
     // Return results
     res.json({
@@ -385,7 +355,7 @@ router.post("/bulk-cancel", async (req, res) => {
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Unknown error";
-    console.error(`Bulk cancel error: ${message}`);
+    log.debug("Bulk cancellation rejected", { error: message });
     res.status(400).json({
       success: false,
       error: message,
@@ -566,11 +536,13 @@ router.post("/:id/retry", async (req, res) => {
       return res.status(404).json({ error: "Post not found" });
     }
     if (post === "conflict") {
-      return res.status(409).json({ error: "Only failed posts without a Threads post ID can be retried" });
+      return res.status(409).json({ error: "This publishing attempt cannot be retried. Check its status before trying again." });
     }
     res.json({
       success: true,
-      message: post.status === PostStatus.SCHEDULED
+      message: post.publishingExecutionId
+        ? "Publishing retry accepted"
+        : post.status === PostStatus.SCHEDULED
         ? "Post reset to SCHEDULED - will retry automatically"
         : "Post reset to DRAFT - edit and publish manually",
       post,
@@ -657,7 +629,7 @@ router.post("/:id/duplicate", async (req, res) => {
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Unknown error";
-    console.error(`Duplicate post error: ${message}`);
+    log.debug("Duplicate post request rejected", { error: message });
     res.status(400).json({ error: message });
   }
 });
@@ -691,7 +663,7 @@ router.post("/bulk-assign-account", async (req, res) => {
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Unknown error";
-    console.error(`Bulk assign account error: ${message}`);
+    log.debug("Bulk account assignment rejected", { error: message });
     res.status(400).json({ error: message });
   }
 });

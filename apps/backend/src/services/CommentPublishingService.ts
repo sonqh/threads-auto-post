@@ -7,7 +7,7 @@ import {
   PublishingExecution, type PublishingExecutionData, type PublishingExecutionDocument,
   type ReplyPart, type ReplyState,
 } from "../models/PublishingExecution.js";
-import { postQueue } from "../queue/postQueue.js";
+import { postQueue, requirePublishingQueueReady } from "../queue/postQueue.js";
 import { threadsAdapterForAccount, type PublishingAdapter } from "./PublishingService.js";
 
 type CommentAdapter = Pick<PublishingAdapter, "waitForContainerStatus" | "sendContainerOnce" | "checkContainerStatus"> & {
@@ -19,6 +19,7 @@ const leaseMs = 15 * 60_000;
 const retryLimit = Math.max(0, Number.parseInt(process.env.COMMENT_MAX_RETRIES ?? "3", 10) || 0) + 1;
 
 async function enqueueComment(execution: PublishingExecutionData) {
+  requirePublishingQueueReady();
   const jobId = `comment-${execution._id}`;
   const previous = await postQueue.getJob(jobId);
   if (previous) {
@@ -160,7 +161,11 @@ export class CommentPublishingService {
         part.containerId = await adapter.createReplyContainer(postId, part.text);
         if (!await this.checkpoint(execution, { [`commentParts.${index}`]: part })) return null;
       }
-      await adapter.waitForContainerStatus(part.containerId, 60_000);
+      if (await adapter.waitForContainerStatus(part.containerId, 60_000) === "PUBLISHED") {
+        part.sendStartedAt = new Date();
+        if (!await this.checkpoint(execution, { [`commentParts.${index}`]: part })) return null;
+        return this.reconcile(part, adapter, undefined, true);
+      }
     } catch (error: unknown) {
       return failure(error);
     }
@@ -176,12 +181,12 @@ export class CommentPublishingService {
     return this.reconcile(part, adapter);
   }
 
-  private async reconcile(part: ReplyPart, adapter: CommentAdapter, error?: SendFailure) {
+  private async reconcile(part: ReplyPart, adapter: CommentAdapter, error?: SendFailure, knownPublished = false) {
     if (part.containerId) {
       try {
         const receipt = await adapter.checkContainerStatus(part.containerId);
         if (receipt.status === "PUBLISHED" && receipt.platformPostId) return { platformCommentId: receipt.platformPostId };
-        if (receipt.status === "ERROR" || receipt.status === "EXPIRED") {
+        if (!knownPublished && (receipt.status === "ERROR" || receipt.status === "EXPIRED")) {
           return error ?? { message: "Threads reports that the comment did not publish." };
         }
       } catch {
@@ -212,7 +217,15 @@ export class CommentPublishingService {
       },
       $unset: { commentLeaseId: 1, commentLeaseUntil: 1, commentProjectedAt: 1 },
     }, { new: true });
-    if (result) await this.syncTerminalState(result);
+    if (result) {
+      await this.syncTerminalState(result);
+      const fields = {
+        executionId: result._id, postId: String(result.postId), accountId: result.accountId,
+        state, attempt, retryAt: result.commentRetryAt,
+      };
+      if (state === "POSTED") log.info("Comment outcome", fields);
+      else log.warn("Comment outcome", fields);
+    }
   }
 
   private async syncTerminalState(execution: PublishingExecutionData) {
@@ -249,8 +262,11 @@ export class CommentPublishingService {
         }),
       ]);
       await PublishingExecution.updateOne({ _id: execution._id }, { $set: { commentQueuedAt: new Date() } });
-    } catch {
-      log.warn("Comment request saved. Queue recovery will retry.", { executionId: execution._id });
+    } catch (error: unknown) {
+      log.debug("Comment enqueue deferred", {
+        executionId: execution._id,
+        error: failure(error).message,
+      });
     } finally {
       clearTimeout(timer);
     }

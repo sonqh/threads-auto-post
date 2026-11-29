@@ -1,0 +1,27 @@
+{
+  "at": "2026-11-29T10:27:01.503Z",
+  "files": {
+    "apps/backend/src/routes/posts.ts": "c82021cc9a3942240e74b95dfb7f7a3d0b9a9f40843d1ca4343f59448548cfbf",
+    "apps/backend/src/services/PostService.ts": "2f7422ae35c0b2d84d88ff84c8ba1aaf01f13c9cb0e68c9088204848582dea61",
+    "apps/backend/src/services/scheduleOccurrences.ts": "e95d5ed800b4ccf94947a47adba5aac60639ea9b2d79a421bff3128967255f82",
+    "apps/backend/tests/integration/PostService.test.ts": "784588136b430d9cf18e9bdbd331b0fb421bd875e86433895632f9682c10fde2",
+    "apps/frontend/src/components/BulkSchedulerModal.tsx": "4a8d452100df06f9f6a7c1759e8fece3cf1d092aaae7dc54a33d59a6f2d1507c",
+    "apps/frontend/src/components/PostsHeader.tsx": "1a0c088fb38f9aa5f13abd0b22e665ae968d020f5aa5e7c86468df86872505fe",
+    "apps/frontend/src/components/PostsList.tsx": "f00812f95c2c215dc5cdadf3ab778b3470ae41110e8491ec3d01796aa512236b",
+    "apps/frontend/src/components/SchedulerModal.tsx": "c93fa71fec89c9ed559d0811fc0d261d87994355e54cc96d8a60d94e8a72a707"
+  },
+  "kind": "command",
+  "reason": "Refresh verification after publishing and logging hardening",
+  "reqs": [
+    "REQ-UX-001",
+    "REQ-UX-002"
+  ],
+  "task": "improve-publishing-and-content/0.1",
+  "tool_version": "0.6.0",
+  "verify": {
+    "command": "npm run build --workspaces && npm run lint -w apps/frontend && npm run test:integration:isolated",
+    "exit": 0,
+    "stderr_tail": "[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\n Container threads-mongodb Running \n Container threads-mongodb Waiting \n Container threads-mongodb Healthy \n(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:\n  - `__dirname` (vitest.config.ts:15:25). Use `import.meta.dirname` instead\nSet `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.",
+    "stdout_sha256": "954650961ed9b6d649ab4e883695d28a9d11fc8f55a5f1576f2b8d0aa51f28dc"
+  }
+}

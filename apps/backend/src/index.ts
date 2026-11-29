@@ -1,14 +1,9 @@
 import cors from "cors";
 import express from "express";
 
-// Initialize environment loader FIRST, before any other imports
-import dotenvConfig from "./config/dotenv.config.js";
-dotenvConfig.config();
-
-// Now safe to import config that depends on env vars
 import { connectDatabase } from "./config/database.js";
 import { appConfig } from "./config/env.js";
-import { log } from "./config/logger.js";
+import { log, logger } from "./config/logger.js";
 import credentialsRouter from "./routes/credentials.js";
 import { accountsRouter } from "./routes/accounts.js";
 import excelRouter from "./routes/excel.js";
@@ -18,6 +13,7 @@ import { configuredSuggestionProvider, ContentSuggestionService } from "./servic
 
 const app = express();
 const PORT = appConfig.server.port;
+logger.defaultMeta = { process: "api" };
 
 // Middleware
 app.set("query parser", "extended");
@@ -46,12 +42,14 @@ app.get("/health", (req, res) => {
 const startServer = async () => {
   try {
     await connectDatabase();
-    app.listen(PORT, () => {
-      log.success(`Server running on http://localhost:${PORT}`);
-      log.info(`API available at http://localhost:${PORT}/api`);
-      log.info(
-        `Credentials API available at http://localhost:${PORT}/api/credentials`
-      );
+    app.listen(PORT, (error?: Error) => {
+      if (error) {
+        log.error("API failed to listen", {
+          port: PORT, code: "code" in error ? error.code : undefined, error: error.message,
+        });
+        process.exit(1);
+      }
+      log.info("API listening", { port: PORT });
     });
   } catch (error) {
     log.error("Failed to start server", error);

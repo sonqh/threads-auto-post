@@ -1,4 +1,4 @@
-import { postQueue } from "../queue/postQueue.js";
+import { postQueue, requirePublishingQueueReady } from "../queue/postQueue.js";
 import { Post, PostStatus, type IPost } from "../models/Post.js";
 import { PublishingExecution } from "../models/PublishingExecution.js";
 
@@ -50,6 +50,7 @@ export class MonitoringService {
    * Get overall queue statistics
    */
   async getQueueStats(): Promise<JobStats> {
+    requirePublishingQueueReady();
     const [active, completed, failed, delayed, waiting] = await Promise.all([
       postQueue.getActiveCount(),
       postQueue.getCompletedCount(),
@@ -72,6 +73,7 @@ export class MonitoringService {
    * Get detailed information about a specific job
    */
   async getJobDetails(jobId: string): Promise<JobDetails | null> {
+    requirePublishingQueueReady();
     const job = await postQueue.getJob(jobId);
     if (!job) return null;
 
@@ -109,6 +111,7 @@ export class MonitoringService {
     state: "active" | "completed" | "failed" | "delayed" | "waiting",
     limit: number = 20
   ): Promise<JobDetails[]> {
+    requirePublishingQueueReady();
     const jobs = await postQueue.getJobs([state], 0, limit - 1, true);
     return jobs.map((job) => {
       const jobProgress = (job as any).progress;

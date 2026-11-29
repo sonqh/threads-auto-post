@@ -81,4 +81,25 @@ describe("comment executions", () => {
       status: PostStatus.PUBLISHED, threadsPostId: "platform-post", commentNeedsReview: true,
     });
   });
+
+  // Covers: REQ-PUB-002, SCN-PUB-002-2
+  it("holds a comment container that already reports published without resending it", async () => {
+    const { post, execution } = await publishMainPost();
+    const adapter = {
+      splitComment: () => ["Part A"],
+      createReplyContainer: vi.fn(async () => "comment-container"),
+      waitForContainerStatus: vi.fn(async () => "PUBLISHED" as const),
+      sendContainerOnce: vi.fn(async () => "duplicate-comment"),
+      checkContainerStatus: vi.fn(async () => ({ status: "ERROR" })),
+    };
+    const comments = new CommentPublishingService(async () => adapter, async () => undefined);
+
+    await comments.process(execution._id);
+    expect(await comments.retry(execution._id)).toBe(false);
+    expect(adapter.checkContainerStatus).toHaveBeenCalledExactlyOnceWith("comment-container");
+    expect(adapter.sendContainerOnce).not.toHaveBeenCalled();
+    expect(await Post.findById(post._id)).toMatchObject({
+      status: PostStatus.PUBLISHED, threadsPostId: "platform-post", commentNeedsReview: true,
+    });
+  });
 });

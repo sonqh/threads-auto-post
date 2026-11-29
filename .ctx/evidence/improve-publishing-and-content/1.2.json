@@ -1,16 +1,16 @@
 {
-  "at": "2026-11-29T10:27:28.769Z",
+  "at": "2026-11-29T15:37:31.711Z",
   "files": {
-    "apps/backend/src/adapters/ThreadsAdapter.ts": "cc90269bf3aa818730fe60f19c2c5ee39256d4e7a93ea87b2187911b1d5fc891",
+    "apps/backend/src/adapters/ThreadsAdapter.ts": "242ae1bb065c9f7cc82850ec9b918c4123f858a22079a69822f6b7131793c329",
     "apps/backend/src/models/PublishingExecution.ts": "b4cbde017c48d31fe6f97c89971c796e51e80257c22aa31c2ac38cea712e2028",
-    "apps/backend/src/services/MonitoringService.ts": "2eb04148b9a2ada13bba9c35bc32d315e19b3565d8a377774ec693a20516320e",
-    "apps/backend/src/services/PostService.ts": "2f7422ae35c0b2d84d88ff84c8ba1aaf01f13c9cb0e68c9088204848582dea61",
-    "apps/backend/src/services/PublishingService.ts": "027e4053c0732c654d9c8b7a96cc62560bf7dc0265d05fceaad03cd4dae2fb0b",
+    "apps/backend/src/services/MonitoringService.ts": "a90e3e278d9493f40411dc81b832312afda8abe93d47fa09b990b1c0aa76f22a",
+    "apps/backend/src/services/PostService.ts": "6996954b6fa567a3af3002386255550fa7c40ad0d7f38e79d83c58f01c34fbbf",
+    "apps/backend/src/services/PublishingService.ts": "150c85f1559c9a23d1de76af31211130b4aed6cc48f038e21ff48647392b5457",
     "apps/backend/src/services/SchedulerService.ts": "687dd71975067b9a6320656204c2e55132e9ce2fa570ea2a643ad6efe0cabc4c",
     "apps/backend/src/services/recoverLegacyPublishing.ts": "a06c0f6f71ff87a8a789f8a7da9b0c0e8e134ac84914b69b51c2c71384ae95eb",
     "apps/backend/src/services/scheduleOccurrences.ts": "e95d5ed800b4ccf94947a47adba5aac60639ea9b2d79a421bff3128967255f82",
-    "apps/backend/src/worker.ts": "ebebe5a34df7e1c2218bbe4021ac348426868964147d5f0e5a0bccf2723e1bae",
-    "apps/backend/tests/integration/PublishingService.test.ts": "9a15523bf1fdd1dd7893342ad4474243960f85cb79ca4ee6d552740469fc74e2"
+    "apps/backend/src/worker.ts": "f3bd6bbb874617216fe3a63ae7d0151c3342447a948d02ba8eecbea95ae57147",
+    "apps/backend/tests/integration/PublishingService.test.ts": "8a9a1074ad256f327bea53103ea51d218fc22f025131dcc11708451e761338e2"
   },
   "kind": "command",
   "reqs": [
@@ -22,6 +22,6 @@
     "command": "npm run build --workspaces && npm run lint -w apps/frontend && npm run test:integration:isolated",
     "exit": 0,
     "stderr_tail": "[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\n Container threads-mongodb Running \n Container threads-mongodb Waiting \n Container threads-mongodb Healthy \n(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:\n  - `__dirname` (vitest.config.ts:15:25). Use `import.meta.dirname` instead\nSet `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.",
-    "stdout_sha256": "6e247068e7ebf1690023bb73c53c19018f3f002057ffea4384eab3fca4c2c89b"
+    "stdout_sha256": "c586d521ada082756e8a046c0bb0f57fda1db7446a226bac254b656817437468"
   }
 }

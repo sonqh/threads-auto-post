@@ -129,8 +129,8 @@ export class PostService {
     if (wasScheduled && process.env.USE_EVENT_DRIVEN_SCHEDULER === "true") {
       try {
         await eventDrivenScheduler.onPostCancelled(id);
-      } catch (err) {
-        console.error("Failed to notify scheduler:", err);
+      } catch {
+        log.warn("Scheduler notification failed after deletion", { postId: id });
         // Don't throw - post is already deleted
       }
     }
@@ -217,9 +217,8 @@ export class PostService {
     if (process.env.USE_EVENT_DRIVEN_SCHEDULER === "true") {
       try {
         await eventDrivenScheduler.onPostScheduled(postId, config.scheduledAt);
-        console.log(`Scheduler notified successfully`);
-      } catch (err) {
-        console.error("Failed to notify scheduler:", err);
+      } catch {
+        log.warn("Scheduler notification failed after scheduling", { postId });
         // Log but don't throw - post is already saved
         // Scheduler will pick it up on next check or restart
       }
@@ -241,11 +240,6 @@ export class PostService {
     groupId: string;
     posts: IPost[];
   }> {
-    console.log(`\nPostService.scheduleToMultipleAccounts() called:`);
-    console.log(`   Source Post ID: ${sourcePostId}`);
-    console.log(`   Account IDs: ${accountIds.join(", ")}`);
-    console.log(`   Config:`, config);
-
     if (config.scheduledAt <= new Date()) {
       throw new Error("Scheduled time must be in the future");
     }
@@ -260,21 +254,15 @@ export class PostService {
     if (sourcePost.status !== PostStatus.DRAFT || sourcePost.threadsPostId) {
       throw new Error("Only drafts can be scheduled to multiple accounts");
     }
-    console.log(
-      `   Found source post: "${sourcePost.content.substring(0, 40)}..."`,
-    );
 
     // Validate
     this.validatePostForPublishing(sourcePost);
-    console.log(`Post validation passed`);
 
     // Generate group ID to link all posts together
     const groupId = crypto.randomUUID();
     const scheduledPosts: IPost[] = [];
 
     for (const accountId of accountIds) {
-      console.log(`   Creating scheduled post for account: ${accountId}`);
-
       // Create new post for this account
       const newPost = new Post({
         content: sourcePost.content,
@@ -292,7 +280,6 @@ export class PostService {
 
       await newPost.save();
       scheduledPosts.push(newPost);
-      console.log(`   Created post ${newPost._id} for account ${accountId}`);
 
       // Notify scheduler for each post
       if (process.env.USE_EVENT_DRIVEN_SCHEDULER === "true") {
@@ -301,22 +288,16 @@ export class PostService {
             newPost._id.toString(),
             config.scheduledAt,
           );
-          console.log(`   Scheduler notified for post ${newPost._id}`);
-        } catch (err) {
-          console.error(
-            `   Failed to notify scheduler for post ${newPost._id}:`,
-            err,
-          );
+        } catch {
+          log.warn("Scheduler notification failed after scheduling", { postId: String(newPost._id) });
           // Don't throw - post is already saved, scheduler will pick it up
         }
       }
     }
 
-    console.log(
-      `\nScheduled ${scheduledPosts.length} posts to ${accountIds.length} accounts`,
-    );
-    console.log(`   Group ID: ${groupId}`);
-    console.log(`   Scheduled At: ${config.scheduledAt.toISOString()}`);
+    log.info("Scheduled posts across accounts", {
+      groupId, sourcePostId, count: scheduledPosts.length, scheduledAt: config.scheduledAt.toISOString(),
+    });
 
     return {
       success: true,

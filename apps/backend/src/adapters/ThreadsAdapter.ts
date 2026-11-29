@@ -11,6 +11,8 @@ interface ThreadsMediaContainer {
   id: string;
 }
 
+const containerRequest = { timeout: 30_000 };
+
 export class ThreadsAdapter extends BasePlatformAdapter {
   private userId: string;
   private accessToken: string;
@@ -123,7 +125,9 @@ export class ThreadsAdapter extends BasePlatformAdapter {
       data.progressCallback?.("Waiting for media processing...");
       
       // WAIT for container to be ready - Fixes race condition (Code 24)
-      await this.waitForContainerStatus(containerId);
+      if (await this.waitForContainerStatus(containerId) === "PUBLISHED") {
+        throw new Error("Container already published. Verify the post on Threads.");
+      }
       
       data.progressCallback?.("Publishing to Threads API...");
       log.info(`Publishing container ${containerId}`);
@@ -253,7 +257,9 @@ export class ThreadsAdapter extends BasePlatformAdapter {
           log.debug(` Comment container created: ${commentContainerId}`);
 
           // WAIT for container to be ready - Fixes race condition (Code 24)
-          await this.waitForContainerStatus(commentContainerId, 60000); // 1 min timeout for comments
+          if (await this.waitForContainerStatus(commentContainerId, 60_000) === "PUBLISHED") {
+            throw new Error("Container already published. Verify the comment on Threads.");
+          }
 
           lastCommentId = await this.publishContainer(commentContainerId);
           log.success(
@@ -273,7 +279,9 @@ export class ThreadsAdapter extends BasePlatformAdapter {
         log.debug(` Comment container created: ${commentContainerId}`);
 
         // WAIT for container to be ready - Fixes race condition (Code 24)
-        await this.waitForContainerStatus(commentContainerId, 60000); // 1 min timeout for comments
+        if (await this.waitForContainerStatus(commentContainerId, 60_000) === "PUBLISHED") {
+          throw new Error("Container already published. Verify the comment on Threads.");
+        }
 
         lastCommentId = await this.publishContainer(commentContainerId);
         log.success(`Comment published with ID: ${lastCommentId}`);
@@ -315,16 +323,15 @@ export class ThreadsAdapter extends BasePlatformAdapter {
           media_type: "TEXT",
           text,
           access_token: this.accessToken,
-        }
+        },
+        containerRequest,
       );
       return response.data.id;
     } catch (error) {
       if (axios.isAxiosError(error)) {
-        log.error(`Failed to create text container`, {
+        log.debug("Threads text container request failed", {
           status: error.response?.status,
-          statusText: error.response?.statusText,
-          data: error.response?.data,
-          textLength: text.length,
+          code: error.response?.data?.error?.code ?? error.code,
         });
       }
       throw error;
@@ -336,7 +343,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
     text: string
   ): Promise<string> {
     try {
-      log.info(`Creating comment for post ${replyToId}`, {
+      log.debug(`Creating comment for post ${replyToId}`, {
         textLength: text.length,
       });
       const response = await axios.post(
@@ -346,19 +353,16 @@ export class ThreadsAdapter extends BasePlatformAdapter {
           text,
           reply_to_id: replyToId,
           access_token: this.accessToken,
-        }
+        },
+        containerRequest,
       );
-      log.info(`Comment container created: ${response.data.id}`);
+      log.debug(`Comment container created: ${response.data.id}`);
       return response.data.id;
     } catch (error) {
       if (axios.isAxiosError(error)) {
-        log.error(`Failed to create comment container`, {
+        log.debug("Threads comment container request failed", {
           status: error.response?.status,
-          statusText: error.response?.statusText,
-          data: error.response?.data,
-          replyToId,
-          textLength: text.length,
-          requestUrl: `${this.baseUrl}/${this.userId}/threads`,
+          code: error.response?.data?.error?.code ?? error.code, replyToId,
         });
       }
       throw error;
@@ -370,13 +374,6 @@ export class ThreadsAdapter extends BasePlatformAdapter {
     imageUrl: string
   ): Promise<string> {
     try {
-      log.info("Creating image container", {
-        imageUrl,
-        textLength: text.length,
-        baseUrl: this.baseUrl,
-        userId: this.userId,
-      });
-
       const payload = {
         media_type: "IMAGE",
         image_url: imageUrl,
@@ -391,10 +388,11 @@ export class ThreadsAdapter extends BasePlatformAdapter {
 
       const response = await axios.post(
         `${this.baseUrl}/${this.userId}/threads`,
-        payload
+        payload,
+        containerRequest,
       );
 
-      log.info(` Image container response:`, {
+      log.debug("Image container created", {
         containerId: response.data.id,
         status: response.status,
       });
@@ -402,14 +400,9 @@ export class ThreadsAdapter extends BasePlatformAdapter {
       return response.data.id;
     } catch (error) {
       if (axios.isAxiosError(error)) {
-        log.error(`Failed to create image container`, {
+        log.debug("Threads image container request failed", {
           status: error.response?.status,
-          statusText: error.response?.statusText,
-          errorMessage: error.response?.data?.error?.message,
-          errorCode: error.response?.data?.error?.code,
-          errorUserMsg: error.response?.data?.error?.error_user_msg,
-          imageUrl,
-          textLength: text.length,
+          code: error.response?.data?.error?.code ?? error.code,
         });
       }
       throw error;
@@ -427,7 +420,8 @@ export class ThreadsAdapter extends BasePlatformAdapter {
         video_url: videoUrl,
         text,
         access_token: this.accessToken,
-      }
+      },
+      containerRequest,
     );
     return response.data.id;
   }
@@ -436,7 +430,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
     text: string,
     mediaUrls: string[]
   ): Promise<string> {
-    log.info(`Creating carousel with ${mediaUrls.length} items`);
+    log.debug(`Creating carousel with ${mediaUrls.length} items`);
 
     // Create individual media containers (supports both images and videos)
     const mediaContainerIds: string[] = [];
@@ -462,28 +456,29 @@ export class ThreadsAdapter extends BasePlatformAdapter {
       try {
         const response = await axios.post(
           `${this.baseUrl}/${this.userId}/threads`,
-          payload
+          payload,
+          containerRequest,
         );
         const childId = response.data.id;
         mediaContainerIds.push(childId);
         log.debug(`   Child ${i + 1} created: ${childId}`);
       } catch (error) {
-        log.error(`  Failed to create child ${i + 1}:`, {
-          error: error instanceof Error ? error.message : String(error),
-          mediaUrl,
+        log.debug("Threads carousel child request failed", {
+          index: i + 1,
+          status: axios.isAxiosError(error) ? error.response?.status : undefined,
         });
         throw error;
       }
     }
 
-    log.info(` All ${mediaContainerIds.length} carousel items created`);
+    log.debug(`All ${mediaContainerIds.length} carousel items created`);
     log.debug(`Carousel child IDs: ${mediaContainerIds.join(", ")}`);
 
     // Wait briefly for all children to be processed (optional but recommended)
     await new Promise((resolve) => setTimeout(resolve, 1000));
 
     // Create carousel container
-    log.info("Creating carousel container...");
+    log.debug("Creating carousel container");
     try {
       const response = await axios.post(
         `${this.baseUrl}/${this.userId}/threads`,
@@ -492,13 +487,14 @@ export class ThreadsAdapter extends BasePlatformAdapter {
           children: mediaContainerIds,
           text,
           access_token: this.accessToken,
-        }
+        },
+        containerRequest,
       );
-      log.success(` Carousel container created: ${response.data.id}`);
+      log.debug(`Carousel container created: ${response.data.id}`);
       return response.data.id;
     } catch (error) {
-      log.error("Failed to create carousel container:", {
-        error: error instanceof Error ? error.message : String(error),
+      log.debug("Threads carousel container request failed", {
+        status: axios.isAxiosError(error) ? error.response?.status : undefined,
         childIds: mediaContainerIds,
       });
       throw error;
@@ -530,10 +526,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
 
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
       try {
-        log.info(`Publishing container (attempt ${attempt}/${maxRetries})`, {
-          containerId,
-          url: `${this.baseUrl}/${this.userId}/threads_publish`,
-        });
+        log.debug("Sending Threads container", { containerId, attempt, maxRetries });
 
         const payload = {
           creation_id: containerId,
@@ -546,7 +539,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
           { timeout: 30_000 }
         );
 
-        log.info(` Container published`, {
+        log.debug("Threads confirmed the container", {
           publishedId: response.data.id,
           status: response.status,
           containerId,
@@ -562,16 +555,13 @@ export class ThreadsAdapter extends BasePlatformAdapter {
           const errorMessage =
             error.response?.data?.error?.message || error.message;
 
-          log.error(
-            `Failed to publish container (attempt ${attempt}/${maxRetries})`,
+          log.debug(
+            "Threads publish request failed",
             {
               status,
-              statusText: error.response?.statusText,
-              errorMessage,
-              errorCode: error.response?.data?.error?.code,
-              errorUserMsg: error.response?.data?.error?.error_user_msg,
+              code: error.response?.data?.error?.code ?? error.code,
               containerId,
-              url: `${this.baseUrl}/${this.userId}/threads_publish`,
+              attempt, maxRetries,
             }
           );
 
@@ -620,8 +610,9 @@ export class ThreadsAdapter extends BasePlatformAdapter {
       const { status, error_message } = response.data;
       return { status, errorMessage: error_message };
     } catch (error) {
-      log.error(`Failed to check container status for ${containerId}`, {
-        error: error instanceof Error ? error.message : String(error),
+      log.debug("Threads container status request failed", {
+        containerId,
+        status: axios.isAxiosError(error) ? error.response?.status : undefined,
       });
       throw error;
     }
@@ -633,29 +624,21 @@ export class ThreadsAdapter extends BasePlatformAdapter {
   async waitForContainerStatus(
     containerId: string, 
     timeoutMs: number = 300000 // 5 minutes default timeout (video processing can be slow)
-  ): Promise<void> {
+  ): Promise<"FINISHED" | "PUBLISHED"> {
     const startTime = Date.now();
     const pollInterval = 5000; // Check every 5 seconds
 
-    log.info(`Waiting for container ${containerId} to be ready...`);
+    log.debug("Waiting for Threads container", { containerId });
 
     while (Date.now() - startTime < timeoutMs) {
       const { status, errorMessage } = await this.checkContainerStatus(containerId);
       
       log.debug(` Container ${containerId} status: ${status}`);
 
-      if (status === "FINISHED") {
-        log.success(`Container ${containerId} is ready for publishing`);
-        return;
-      }
+      if (status === "FINISHED" || status === "PUBLISHED") return status;
 
       if (status === "ERROR") {
         throw new Error(`Container creation failed: ${errorMessage || "Unknown error"}`);
-      }
-
-      if (status === "PUBLISHED") {
-        log.warn(`Container ${containerId} is already published`);
-        return;
       }
 
       if (status === "EXPIRED") {

@@ -1,0 +1,29 @@
+{
+  "at": "2026-11-29T10:27:11.535Z",
+  "files": {
+    "apps/backend/src/services/ExcelService.ts": "75fc92c70630495e916ffa392f872b2e5ed36f2a60bf607aa78448cbbfdf81fc",
+    "apps/backend/src/services/MonitoringService.ts": "2eb04148b9a2ada13bba9c35bc32d315e19b3565d8a377774ec693a20516320e",
+    "apps/backend/tests/integration/ExcelService.test.ts": "ae9a2df895431c987f0e4913e71b9bb5b155fde609f0c6668fbd4f95a102809b",
+    "apps/backend/tests/integration/PublishingService.test.ts": "9a15523bf1fdd1dd7893342ad4474243960f85cb79ca4ee6d552740469fc74e2",
+    "apps/frontend/src/components/EditPostModal.tsx": "b8f358b227b2fcb33fb62f9b5f2d47bcf81914a6f40ded902f12ac714f1017c9",
+    "apps/frontend/src/components/ExcelImporter.tsx": "f044c6984d45657645c1474c8e2a6544fe40f9af0d21d02e284f3045deca6af0",
+    "apps/frontend/src/components/JobMonitoring.tsx": "d14ec4f18b7eb27b5d151a3dbbae544b5f360706ea3ffd1162e222aeba1ef277",
+    "apps/frontend/src/components/PostRow.tsx": "b3e9fbc5fa3bc33c8d445d6467282dd9eea9bb310e1fd1e39237f4cf3ad8458a",
+    "apps/frontend/src/components/PostsList.tsx": "f00812f95c2c215dc5cdadf3ab778b3470ae41110e8491ec3d01796aa512236b",
+    "apps/frontend/src/components/ui/dialog.tsx": "8f23747f029f4d5ef809a7186fad725f721669f7e1803a3a539846bfb28608a9"
+  },
+  "kind": "command",
+  "reason": "Refresh verification after publishing and logging hardening",
+  "reqs": [
+    "REQ-UX-003",
+    "REQ-UX-004"
+  ],
+  "task": "improve-publishing-and-content/0.2",
+  "tool_version": "0.6.0",
+  "verify": {
+    "command": "npm run build --workspaces && npm run lint -w apps/frontend && npm run test:integration:isolated",
+    "exit": 0,
+    "stderr_tail": "[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\n Container threads-mongodb Running \n Container threads-mongodb Waiting \n Container threads-mongodb Healthy \n(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:\n  - `__dirname` (vitest.config.ts:15:25). Use `import.meta.dirname` instead\nSet `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.",
+    "stdout_sha256": "ec386714073c2bb53f91a559c82ba2c3dd5ee73bc3863fc347b9dfec7bc2d59c"
+  }
+}

@@ -1,8 +1,12 @@
 import { Queue } from "bullmq";
-import { createRedisConnection } from "../config/redis.js";
+import { createRedisConnection, reportQueueError } from "../config/redis.js";
 import { log } from "../config/logger.js";
 
-const connection = createRedisConnection();
+const connection = createRedisConnection(false);
+
+export function isSchedulerQueueReady(): boolean {
+  return connection.status === "ready";
+}
 
 /**
  * Dedicated queue for scheduler meta-jobs
@@ -25,6 +29,7 @@ export const schedulerQueue = new Queue("scheduler-meta", {
     },
   },
 });
+schedulerQueue.on("error", (error) => reportQueueError(schedulerQueue.name, error));
 
 /**
  * Redis keys for scheduler state
@@ -49,7 +54,7 @@ export async function getNextExecutionAt(): Promise<number | null> {
  */
 export async function setNextExecutionAt(timestamp: number): Promise<void> {
   await connection.set(SCHEDULER_KEYS.NEXT_EXECUTION_AT, timestamp.toString());
-  log.info(
+  log.debug(
     `Next scheduler run set for: ${new Date(timestamp).toISOString()}`
   );
 }
@@ -74,7 +79,7 @@ export async function setActiveSchedulerJobId(jobId: string): Promise<void> {
 export async function clearSchedulerState(): Promise<void> {
   await connection.del(SCHEDULER_KEYS.NEXT_EXECUTION_AT);
   await connection.del(SCHEDULER_KEYS.ACTIVE_JOB_ID);
-  log.info("Scheduler state cleared");
+  log.debug("Scheduler state cleared");
 }
 
 /**

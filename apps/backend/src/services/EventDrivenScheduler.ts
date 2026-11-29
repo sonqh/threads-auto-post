@@ -12,6 +12,7 @@ import {
   withSchedulerLock,
   cleanupStaleJobs,
   validateSchedulerState,
+  isSchedulerQueueReady,
 } from "../queue/schedulerQueue.js";
 import { publishingService } from "./PublishingService.js";
 import { log } from "../config/logger.js";
@@ -105,7 +106,7 @@ export class EventDrivenScheduler {
       const now = new Date();
       const windowEnd = new Date(now.getTime() + BATCH_WINDOW_MS);
 
-      log.info(`SCHEDULER CHECK - ${now.toISOString()}`);
+      log.debug("Scheduler checking for due posts", { windowEnd: windowEnd.toISOString() });
 
       // 🐛 BUG FIX #5: Add defensive status check to prevent re-processing
       // Only query posts with SCHEDULED status to avoid re-processing posts
@@ -119,7 +120,7 @@ export class EventDrivenScheduler {
       }).sort({ scheduledAt: 1 });
 
       if (duePosts.length === 0) {
-        log.info("No posts due in this window");
+        log.debug("No posts due in this window");
       } else {
         log.success(`Found ${duePosts.length} post(s) to process`);
 
@@ -165,6 +166,7 @@ export class EventDrivenScheduler {
    * 🐛 BUG FIX #9: Add retry logic for better self-healing
    */
   async scheduleNextCheck(): Promise<void> {
+    if (!isSchedulerQueueReady()) return;
     const maxRetries = 3;
     let attempt = 0;
     
@@ -178,7 +180,7 @@ export class EventDrivenScheduler {
         }).sort({ scheduledAt: 1 });
 
         if (!earliestPost?.scheduledAt) {
-          log.info("No upcoming scheduled posts");
+          log.debug("No upcoming scheduled posts");
           await clearSchedulerState();
           return;
         }
@@ -190,18 +192,15 @@ export class EventDrivenScheduler {
         attempt++;
         const isLastAttempt = attempt >= maxRetries;
         
-        log.error(`Failed to schedule next check (attempt ${attempt}/${maxRetries}):`, {
-          error: error instanceof Error ? error.message : String(error),
-        });
-        
+        const fields = { attempt, maxRetries, error: error instanceof Error ? error.message : String(error) };
         if (isLastAttempt) {
-          log.error("Scheduler failed to self-heal after retries. Manual intervention may be needed.");
+          log.error("Scheduler exhausted retries", fields);
           // Clear state to allow fresh start
           await clearSchedulerState();
         } else {
           // Exponential backoff: 1s, 2s, 4s
           const backoffMs = Math.pow(2, attempt - 1) * 1000;
-          log.info(`Retrying in ${backoffMs}ms...`);
+          log.debug("Retrying scheduler check", { ...fields, backoffMs });
           await new Promise(resolve => setTimeout(resolve, backoffMs));
         }
       }
@@ -214,6 +213,7 @@ export class EventDrivenScheduler {
    * 🐛 BUG FIX #8: Handle locked jobs gracefully
    */
   private async scheduleCheckAt(checkTime: Date): Promise<void> {
+    if (!isSchedulerQueueReady()) return;
     const now = Date.now();
     const checkTimestamp = checkTime.getTime();
     const delay = Math.max(0, checkTimestamp - now);
@@ -268,15 +268,10 @@ export class EventDrivenScheduler {
         await setActiveSchedulerJobId(jobId);
 
         const delaySeconds = Math.floor(delay / 1000);
-        log.info(
-          `Next check scheduled in ${delaySeconds}s at ${checkTime.toISOString()}`
-        );
+        log.debug("Next scheduler check set", { jobId, delaySeconds, scheduledAt: checkTime.toISOString() });
 
         return true;
       } catch (error) {
-        log.error("Failed to schedule check:", {
-          error: error instanceof Error ? error.message : String(error),
-        });
         // 🐛 BUG FIX #7: Clear state on failure
         await clearSchedulerState();
         throw error;
@@ -305,21 +300,13 @@ export class EventDrivenScheduler {
    * 🐛 BUG FIX #2: Improved error handling in event handler
    */
   async onPostScheduled(postId: string, scheduledAt: Date): Promise<void> {
+    if (!isSchedulerQueueReady()) return;
     try {
-      log.info(
-        `Event: Post ${postId} scheduled for ${scheduledAt.toISOString()}`
-      );
-
       const currentNextExec = await getNextExecutionAt();
 
       // If this post is due before the current next execution, reschedule
       if (!currentNextExec || scheduledAt.getTime() < currentNextExec) {
-        log.info("Rescheduling: New post is due earlier");
         await this.scheduleNextCheck();
-      } else {
-        log.info(
-          `Post scheduled for ${scheduledAt.toISOString()} (after current next check)`
-        );
       }
     } catch (error) {
       log.error("Failed to handle onPostScheduled event:", {
@@ -344,9 +331,8 @@ export class EventDrivenScheduler {
    * 🐛 BUG FIX #2: Improved error handling in event handler
    */
   async onPostCancelled(postId: string): Promise<void> {
+    if (!isSchedulerQueueReady()) return;
     try {
-      log.info(`Event: Post ${postId} cancelled`);
-
       // If the cancelled post was the next scheduled post, find new next post
       const currentNextExec = await getNextExecutionAt();
       const earliestPost = await Post.findOne({
@@ -360,10 +346,7 @@ export class EventDrivenScheduler {
         !earliestPost.scheduledAt ||
         earliestPost.scheduledAt.getTime() !== currentNextExec
       ) {
-        log.info("Rescheduling: Next post changed after cancellation");
         await this.scheduleNextCheck();
-      } else {
-        log.info("No reschedule needed, next post unchanged");
       }
     } catch (error) {
       log.error("Failed to handle onPostCancelled event:", {
