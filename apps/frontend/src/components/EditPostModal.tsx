@@ -1,6 +1,6 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { PostType, type Post } from "@/types";
-import { getApiErrorMessage } from "@/lib/api";
+import { contentApi, getApiErrorMessage } from "@/lib/api";
 import { validateLink } from "@/lib/linkValidation";
 import type { StoredCredential } from "@/hooks/useCredentials";
 import { TagInput } from "./TagInput";
@@ -16,7 +16,7 @@ interface EditPostModalProps {
 
 const fieldClass = "mt-1 block w-full rounded-md border bg-background p-2 text-sm";
 
-// REQ-POST-001, REQ-UX-004
+// REQ-POST-001, REQ-UX-004, REQ-DRAFT-001
 export function EditPostModal({ post, onClose, onSave, credentials = [] }: EditPostModalProps) {
   const id = useId();
   const initialTopics = post.topic?.split(",").map((tag) => tag.trim()) ?? [];
@@ -29,6 +29,12 @@ export function EditPostModal({ post, onClose, onSave, credentials = [] }: EditP
   const [account, setAccount] = useState(post.threadsAccountId ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [brief, setBrief] = useState("");
+  const [language, setLanguage] = useState(() => navigator.language.toLowerCase().startsWith("vi") ? "vi" : "en");
+  const [suggestion, setSuggestion] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [generationError, setGenerationError] = useState("");
+  const generationRequest = useRef<AbortController | null>(null);
   const isNew = post._id.startsWith("new-");
   const isDraft = post.status === "DRAFT";
   const links = [...new Set(media.split("\n").map((url) => url.trim()).filter(Boolean))];
@@ -44,8 +50,30 @@ export function EditPostModal({ post, onClose, onSave, credentials = [] }: EditP
     return () => window.removeEventListener("beforeunload", guard);
   }, [dirty]);
 
+  useEffect(() => () => generationRequest.current?.abort(), []);
+
   function close() {
     if (!saving && (!dirty || window.confirm("Discard unsaved changes to this draft?"))) onClose();
+  }
+
+  async function generate() {
+    if (generationRequest.current || brief.trim().length < 10) return;
+    const controller = new AbortController();
+    generationRequest.current = controller;
+    setGenerating(true);
+    setGenerationError("");
+    setSuggestion("");
+    try {
+      const result = await contentApi.generateSuggestion(brief.trim(), language, controller.signal);
+      if (!controller.signal.aborted) setSuggestion(result.text);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setGenerationError(getApiErrorMessage(error, "Could not generate a suggestion."));
+      }
+    } finally {
+      generationRequest.current = null;
+      if (!controller.signal.aborted) setGenerating(false);
+    }
   }
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
@@ -109,6 +137,39 @@ export function EditPostModal({ post, onClose, onSave, credentials = [] }: EditP
                 className={fieldClass} onChange={(event) => setContent(event.target.value)} />
               <span id={`${id}-content-count`} className="block text-right text-xs text-muted-foreground">{content.length}/500 characters</span>
             </label>
+            {isDraft && <details className="space-y-3 rounded-md border p-3">
+              <summary className="cursor-pointer text-sm font-medium">Generate a suggestion</summary>
+              <label className="block text-sm font-medium">
+                Brief
+                <textarea name="brief" rows={3} maxLength={2000} value={brief} className={fieldClass}
+                  aria-describedby={`${id}-brief-help`} onChange={(event) => setBrief(event.target.value)} />
+                <span id={`${id}-brief-help`} className="block text-xs font-normal text-muted-foreground">
+                  Describe your post in 10 to 2,000 characters. The brief is sent to your content provider.
+                </span>
+              </label>
+              <label className="block text-sm font-medium">
+                Suggestion language
+                <select name="language" value={language} className={fieldClass}
+                  onChange={(event) => setLanguage(event.target.value)}>
+                  <option value="vi">Vietnamese</option>
+                  <option value="en">English</option>
+                </select>
+              </label>
+              <Button type="button" variant="outline" size="sm" onClick={generate}
+                disabled={generating || saving || brief.trim().length < 10}>
+                Generate Suggestion
+              </Button>
+              <div role="status" className="text-sm" aria-atomic="true">
+                {generating && <p>Generating a suggestion…</p>}
+                {suggestion && <p className="whitespace-pre-wrap break-words rounded-md bg-muted/40 p-3">{suggestion}</p>}
+              </div>
+              {generationError && <p role="alert" className="text-sm text-red-800">{generationError}</p>}
+              {suggestion && <Button type="button" size="sm" variant="outline" disabled={saving} onClick={() => {
+                setContent(suggestion);
+                setSuggestion("");
+                document.getElementById(`${id}-content`)?.focus();
+              }}>Use Suggestion</Button>}
+            </details>}
             <label className="block text-sm font-medium">
               First comment
               <textarea name="comment" rows={2} maxLength={300} value={comment}

@@ -10,6 +10,13 @@ export function getApiErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
+export const contentApi = {
+  async generateSuggestion(brief: string, language: string, signal: AbortSignal): Promise<{ text: string }> {
+    const { data } = await axios.post<{ text: string }>(`${API_BASE_URL}/content/suggestions`, { brief, language }, { signal });
+    return data;
+  },
+};
+
 export interface Post {
   _id: string;
   excelId?: string;

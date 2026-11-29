@@ -1,0 +1,22 @@
+{
+  "at": "2026-11-29T10:21:31.041Z",
+  "bundle_chars": 7714,
+  "files": {
+    "apps/backend/src/services/ContentSuggestionService.ts": "11472832862b3058916f2d09e1d470347744e601f741500aca6e8af542f384e4",
+    "apps/backend/tests/integration/ContentSuggestionService.test.ts": "3b04b082727cd13d0c7510311ae5795006ce86f79674d58223017fdc1f143746",
+    "apps/frontend/src/components/EditPostModal.tsx": "b8f358b227b2fcb33fb62f9b5f2d47bcf81914a6f40ded902f12ac714f1017c9"
+  },
+  "kind": "command",
+  "reqs": [
+    "REQ-DRAFT-001"
+  ],
+  "started_at": "2026-11-29T10:19:34.992Z",
+  "task": "improve-publishing-and-content/2.2",
+  "tool_version": "0.6.0",
+  "verify": {
+    "command": "npm run build -w apps/frontend && npm run lint -w apps/frontend",
+    "exit": 0,
+    "stderr_tail": "[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.",
+    "stdout_sha256": "307cfcd6065aba39e0304706ef6b07b37b1896961052294c51b7a50c574f5e4c"
+  }
+}
