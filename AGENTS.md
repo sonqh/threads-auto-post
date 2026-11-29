@@ -125,6 +125,15 @@ Run these commands from the repository root. Install dependencies with `npm ci` 
 - Do not replace existing credentials during setup.
 - Do not merge or deploy without explicit authorization.
 
+## Commits
+
+- Complete the scope and pass its required checks before you commit.
+- Create one local commit for each completed scope before you start the next scope or report completion.
+- Include the implementation, tests, and other files that the scope needs. Keep unrelated changes in the working tree or index.
+- Check the commit diff before you commit. If a file contains changes from multiple scopes, stage only the relevant hunks.
+- Write a commit message that describes the outcome. Include the commit hash in the completion report.
+- Get Son's permission before you push or rewrite Git history.
+
 ## Completion report
 
 - Start with the result and the changed behavior.
