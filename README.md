@@ -1,12 +1,12 @@
 # Threads Auto-Post
 
-Threads Auto-Post schedules and publishes posts to Meta Threads from a web UI. It supports more than one Threads account. You can create posts by hand or import them from an Excel file. Each post can publish once or on a recurring schedule.
+Threads Auto-Post is a web app for one operator who manages one or more Meta Threads accounts. Create posts in the editor or import them from Excel. Schedule each post once or on a recurring schedule.
 
-The app is for one operator. It has no login and no user accounts.
+Run the app on a trusted network. Anyone who can reach it can use it without signing in.
 
 ## Run it locally
 
-You need Node.js 20 or later, npm 10, and Docker for MongoDB and Redis.
+Use Node.js 22.12 or later, npm 10, and Docker with Compose. The frontend also builds on Node.js 20.19 or later in the 20.x line. The `spec-ctx` CLI requires Node.js 22 or later.
 
 1. Install the dependencies from the repository root.
 
@@ -20,20 +20,20 @@ You need Node.js 20 or later, npm 10, and Docker for MongoDB and Redis.
    docker-compose up mongodb redis -d
    ```
 
-3. Copy the backend environment template.
+3. Copy the environment template if `apps/backend/.env` does not exist.
 
    ```bash
    cp apps/backend/.env.default apps/backend/.env
    ```
 
-4. In `apps/backend/.env`, point the backend at the Docker ports. Docker publishes MongoDB on host port 27018 and Redis on host port 6380.
+4. Set the MongoDB and Redis host ports in `apps/backend/.env`.
 
    ```bash
    MONGODB_URI=mongodb://localhost:27018/threads-post-scheduler
    REDIS_PORT=6380
    ```
 
-5. Start each process in its own terminal.
+5. Run each command in a separate terminal from the repository root.
 
    ```bash
    npm run dev:backend    # API on http://localhost:3001
@@ -43,26 +43,30 @@ You need Node.js 20 or later, npm 10, and Docker for MongoDB and Redis.
 
 6. Open http://localhost:5173.
 
-Posts publish only while the worker runs. `npm run dev` starts the API and the UI, but not the worker.
+Scheduled posts need the worker. If you use `npm run dev` for the API and UI, start the worker separately with `npm run dev:worker`.
 
 ## Add a Threads account
 
-Open the **Settings** tab and add an account. The form asks for an account name, the Threads user ID, and an access token. A refresh token is optional. Get the user ID and the token from your app in [Meta for Developers](https://developers.facebook.com/) with the `threads_basic` and `threads_content_publish` permissions.
+1. Get the Threads user ID and access token from your Meta app. Grant `threads_basic` and `threads_content_publish` for publishing. [Meta for Developers](https://developers.facebook.com/) and [Threads token permissions](https://www.postman.com/meta/threads/documentation/dht3nzz/threads-api?entity=folder-34203612-995a4593-61de-4558-9b26-6c8becae85e4)
+2. Open **Settings** and select the option to add an account.
+3. Enter an account name, the Threads user ID, and the access token. You can also enter a refresh token.
 
-The app has no OAuth sign-in flow. The backend stores `THREADS_CLIENT_ID` and `THREADS_CLIENT_SECRET` with each account that you add. No route uses `THREADS_REDIRECT_URI`.
+The app uses manual account setup and has no OAuth callback. When you set `THREADS_CLIENT_ID` and `THREADS_CLIENT_SECRET`, the backend copies them into each account it adds. [Account setup route](./apps/backend/src/routes/credentials.ts)
 
 ## Create and schedule posts
 
-- Create a post on the **Posts Manager** tab, or import an Excel file there.
-- Schedule a post with one of four patterns: `ONCE`, `WEEKLY`, `MONTHLY`, or `DATE_RANGE`.
-- Select more than one post to schedule, cancel, change status, assign an account, or delete them together.
-- Watch the queue and recent jobs on the **Control Center** tab.
+- In **Posts Manager**, select a Threads account before you create a post. Enter the post text. Select **Save Changes** to create the draft.
+- Use the scheduler to set a time for a draft. Choose `ONCE`, `WEEKLY`, `MONTHLY`, or `DATE_RANGE`.
+- Select multiple posts to schedule them, cancel their schedules, change their status, assign an account, or delete them.
+- Open **Control Center** to view the queue and recent jobs.
 
-A post moves through these states: `DRAFT`, `SCHEDULED`, `PUBLISHING`, then `PUBLISHED` or `FAILED`. When a post publishes but its comment fails, the comment is retried separately. The post does not publish again.
+A scheduled post normally moves from `DRAFT` to `SCHEDULED`, then `PUBLISHING`. A publish attempt can end in `PUBLISHED` or `FAILED`. The worker tracks comment failures separately and can retry an eligible comment on the published post. [Publishing worker](./apps/backend/src/worker.ts)
+
+The retry API accepts failed posts without a Threads post ID. It restores a failed schedule or returns a manual post to draft. [Retry endpoint](./apps/backend/src/routes/posts.ts#L658)
 
 ### Excel format
 
-The importer reads the sheet `Danh Sách Bài Post`. Header matching ignores case and extra spaces.
+Use `Danh Sách Bài Post` as the worksheet name so both the duplicate check and the import can read it. The importer ignores case and extra spaces in headers. [Excel parsing rules](./apps/backend/src/services/ExcelService.ts)
 
 | Column | Required | Content |
 | --- | --- | --- |
@@ -79,7 +83,7 @@ The importer reads the sheet `Danh Sách Bài Post`. Header matching ignores cas
 docker-compose up --build
 ```
 
-This starts MongoDB, Redis, the backend, and the frontend. The backend container runs the API and the worker together under PM2.
+Compose starts MongoDB, Redis, the API, the worker, and the UI. PM2 runs the API and worker inside the backend container. [Compose services](./docker-compose.yml)
 
 | Service | Host address |
 | --- | --- |
@@ -88,11 +92,11 @@ This starts MongoDB, Redis, the backend, and the frontend. The backend container
 | MongoDB | localhost:27018 |
 | Redis | localhost:6380 |
 
-The Docker backend sets `USE_EVENT_DRIVEN_SCHEDULER=false`, so it uses the polling scheduler.
+Compose sets `USE_EVENT_DRIVEN_SCHEDULER=false` to select the polling scheduler.
 
 ## Configuration
 
-The backend reads `apps/backend/.env`. `apps/backend/.env.default` lists every key. The keys you are most likely to change:
+The backend reads `apps/backend/.env`. The template lists the available keys. [Backend environment template](./apps/backend/.env.default)
 
 | Key | Default in code | Purpose |
 | --- | --- | --- |
@@ -100,21 +104,20 @@ The backend reads `apps/backend/.env`. `apps/backend/.env.default` lists every k
 | `MONGODB_URI` | `mongodb://localhost:27017/threads-post-scheduler` | MongoDB connection |
 | `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` | `localhost`, `6379`, none | Redis connection |
 | `TZ` | none (template sets `Asia/Ho_Chi_Minh`) | Server timezone for schedules |
-| `USE_EVENT_DRIVEN_SCHEDULER` | off | `true` selects the event-driven scheduler. Any other value selects the polling scheduler |
-| `SCHEDULER_BATCH_WINDOW_MS` | `60000` (template sets `5000`) | Batch window of the event-driven scheduler |
-| `WORKER_CONCURRENCY` | `5` | Jobs the worker runs at the same time |
+| `USE_EVENT_DRIVEN_SCHEDULER` | off (template sets `true`) | `true` selects the event-driven scheduler. All other values select polling. |
+| `SCHEDULER_BATCH_WINDOW_MS` | `60000` (template sets `5000`) | The event-driven scheduler uses a fixed 5000 ms window. |
+| `WORKER_CONCURRENCY` | `5` | The publishing worker uses a fixed concurrency of five jobs. |
 | `CORS_ORIGIN` | `http://localhost:5173` | Origin the API accepts |
 
-The frontend has no required environment keys. In development, Vite sends `/api` requests to `http://localhost:3001`.
+The frontend needs no environment file. In development, Vite sends `/api` requests to `http://localhost:3001`. [Vite proxy settings](./apps/frontend/vite.config.ts)
 
-Do not change `TZ` unless you also check the date handling. Schedules depend on it.
+Before you change `TZ`, check how the browser and server interpret schedule dates.
 
 ## Limits
 
-- There is no authentication. Do not expose the app to a public network.
-- Access tokens are stored in MongoDB without encryption.
-- Publishing is not guaranteed to happen exactly once. A post can stay in `PUBLISHING` after a crash. Use the recovery action in the UI, or run `npm run cleanup-stuck-posts`. That script changes stored posts.
-- In `docker-compose.yml`, the backend health check calls port 8080 inside the container, but the API listens on 3001. Docker may report the backend as unhealthy while it works.
+- MongoDB holds access tokens without encryption.
+- A retry can publish a duplicate. A crash can leave a post in `PUBLISHING`. Use the recovery action in the UI or run `npm run cleanup-stuck-posts`. The command changes stored posts.
+- Docker can report the backend as unhealthy while it serves requests. The health check uses port 8080 inside the container. The API listens there on port 3001.
 
 ## Development
 
@@ -123,14 +126,17 @@ Do not change `TZ` unless you also check the date handling. Schedules depend on 
 | Build the backend | `npm run build --workspace=@thread-auto-post/backend` |
 | Build the frontend | `npm run build --workspace=@thread-auto-post/frontend` |
 | Lint the frontend | `npm run lint --workspace=@thread-auto-post/frontend` |
-| Run the backend tests | `npm run test:run --workspace=@thread-auto-post/backend` |
+| Run backend integration tests with Docker isolation | `npm run test:integration:isolated` |
+| Run the backend test runner with manually isolated services | `npm run test:run --workspace=@thread-auto-post/backend` |
 
-The backend tests delete MongoDB data and flush Redis. Run them only against a MongoDB database and a Redis instance that you can lose. `.env.test` alone does not isolate them, because the backend can load `.env` first.
+The integration tests delete MongoDB records, delete queues, and flush Redis. The isolation script uses a fresh database name and a dedicated Redis container. If you run the test runner directly, set the MongoDB and Redis targets explicitly. The backend can load `.env` before `.env.test`. [Test cleanup](./apps/backend/tests/integration/setup.ts) and [isolation script](./scripts/test-integration-isolated.sh)
+
+Run `npm exec -- specctx status` to see the active OpenSpec change. Run `npm exec -- specctx gate --strict` to check the spec and its evidence before review. [Repository workflow](./AGENTS.md#spec-driven-development)
 
 ## Further reading
 
-- [ARCHITECTURE.md](./ARCHITECTURE.md): scheduling, queues, deployment, and troubleshooting.
-- [BUSINESS_FEATURES.md](./BUSINESS_FEATURES.md): each feature traced from the UI to the worker.
-- [AGENTS.md](./AGENTS.md): rules for coding agents in this repository.
+- [Architecture and troubleshooting](./ARCHITECTURE.md)
+- [Feature flows from the UI to the worker](./BUSINESS_FEATURES.md)
+- [Instructions for coding agents](./AGENTS.md)
 
-Some details in these documents are older than the code. When they disagree, the code is correct.
+Some setup and behavior details in the architecture and feature guides predate the current code. Check the implementation when they differ.
