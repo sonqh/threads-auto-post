@@ -8,17 +8,23 @@ import {
   SchedulePattern,
   type ScheduleConfig,
 } from "../models/Post.js";
-import { ThreadsAdapter } from "../adapters/ThreadsAdapter.js";
-import { threadsService } from "./ThreadsService.js";
+import { CredentialStatus, ThreadsCredential } from "../models/ThreadsCredential.js";
 import { eventDrivenScheduler } from "./EventDrivenScheduler.js";
-import axios from "axios";
-import { log, logger } from "../config/logger.js";
+import { log } from "../config/logger.js";
+import { publishingService } from "./PublishingService.js";
+import { nextScheduledOccurrence } from "./scheduleOccurrences.js";
 
 // REQ-POST-001
 const editablePostFields = [
   "excelId", "topic", "content", "skipAI", "postType", "comment",
   "videoUrl", "imageUrls", "mergeLinks",
 ] as const;
+
+export class PostEditConflict extends Error {
+  constructor() {
+    super("The post changed or is queued for publishing. Refresh the list and try again.");
+  }
+}
 
 function editablePostData(data: Partial<IPost>): Partial<IPost> {
   return Object.fromEntries(
@@ -29,12 +35,6 @@ function editablePostData(data: Partial<IPost>): Partial<IPost> {
 }
 
 export class PostService {
-  private threadsAdapter: ThreadsAdapter;
-
-  constructor() {
-    this.threadsAdapter = new ThreadsAdapter();
-  }
-
   /**
    * Get all posts with optional filtering
    */
@@ -47,7 +47,9 @@ export class PostService {
   }): Promise<{ posts: IPost[]; total: number }> {
     const query: Record<string, any> = {};
 
-    if (filters?.status) {
+    if (filters?.status === "NEEDS_ATTENTION") {
+      query.$or = [{ status: PostStatus.FAILED }, { commentStatus: CommentStatus.FAILED }];
+    } else if (filters?.status) {
       query.status = filters.status;
     }
     if (filters?.postType) {
@@ -94,11 +96,22 @@ export class PostService {
    */
   async updatePost(id: string, data: Partial<IPost>): Promise<IPost> {
     const post = await this.getPost(id);
-    post.set(editablePostData(data));
-    if (post.status === PostStatus.DRAFT && data.threadsAccountId !== undefined) {
-      post.threadsAccountId = data.threadsAccountId;
+    if (post.status === PostStatus.PUBLISHING ||
+        (post.status === PostStatus.SCHEDULED && post.publishingExecutionId)) {
+      throw new PostEditConflict();
     }
-    return post.save();
+    const fields = editablePostData(data);
+    if (post.status === PostStatus.DRAFT && data.threadsAccountId !== undefined) {
+      fields.threadsAccountId = data.threadsAccountId;
+    }
+    const updated = await Post.findOneAndUpdate({
+      _id: id,
+      status: post.status,
+      publishingExecutionId: post.publishingExecutionId ?? null,
+      updatedAt: post.updatedAt,
+    }, { $set: fields }, { new: true, runValidators: true });
+    if (!updated) throw new PostEditConflict();
+    return updated;
   }
 
   /**
@@ -108,7 +121,8 @@ export class PostService {
     const post = await this.getPost(id);
     const wasScheduled = post.status === PostStatus.SCHEDULED;
 
-    await Post.findByIdAndDelete(id);
+    const deleted = await Post.deleteOne({ _id: id, status: { $ne: PostStatus.PUBLISHING } });
+    if (!deleted.deletedCount) throw new Error("The post is being published");
 
     // 🎯 EVENT: Notify scheduler if a scheduled post was deleted
     // 🐛 BUG FIX #2: Properly await event handler
@@ -130,7 +144,7 @@ export class PostService {
     const validIds = ids.filter((id) => typeof id === "string" && isObjectIdOrHexString(id));
     if (validIds.length === 0) return { deletedCount: 0 };
 
-    const matching = { _id: { $in: validIds } };
+    const matching = { _id: { $in: validIds }, status: { $ne: PostStatus.PUBLISHING } };
     const scheduled = process.env.USE_EVENT_DRIVEN_SCHEDULER === "true"
       ? await Post.exists({ ...matching, status: PostStatus.SCHEDULED })
       : null;
@@ -141,211 +155,16 @@ export class PostService {
     return { deletedCount: result.deletedCount };
   }
 
-  /**
-   * Publish post to Threads with progress tracking
-   */
-  async publishPost(
-    postId: string,
-    accountId?: string,
-  ): Promise<{
-    success: boolean;
-    threadsPostId?: string;
-    error?: string;
-  }> {
-    try {
-      const post = await this.getPost(postId);
-
-      // Save the account ID if provided
-      if (accountId) {
-        post.threadsAccountId = accountId;
-        await post.save();
-      }
-
-      // Update progress: publishing started
-      post.status = PostStatus.PUBLISHING;
-      post.publishingProgress = {
-        status: "publishing",
-        startedAt: new Date(),
-        currentStep: "Initializing...",
-      };
-      await post.save();
-      log.info(`[${postId}] Publishing started`, {
-        status: "publishing",
-        accountId,
-      });
-
-      // Get Threads credential
-      post.publishingProgress.currentStep = "Fetching credentials...";
-      await post.save();
-
-      // Determine which account to use - Priority: 1) passed accountId, 2) post.threadsAccountId
-      const effectiveAccountId = accountId || post.threadsAccountId;
-      let credential = null;
-
-      if (effectiveAccountId) {
-        logger.info(
-          `Looking up credential for account: ${effectiveAccountId}`,
-          { postId },
-        );
-        credential = await threadsService.getCredentialById(effectiveAccountId);
-
-        if (credential) {
-          logger.info(
-            `Using account-specific credential: ${
-              credential.threadsUserId
-            } (${credential.accountName || "unnamed"})`,
-            { postId, accountId: effectiveAccountId },
-          );
-        } else {
-          logger.error(
-            `Credential ${effectiveAccountId} not found in database!`,
-            { postId, accountId: effectiveAccountId },
-          );
-          // Don't silently fall back - this is likely a configuration error
-          throw new Error(
-            `Credential not found for account ID: ${effectiveAccountId}. Please check your account configuration.`,
-          );
-        }
-      }
-
-      // Only fall back to environment credential if NO account was specified at all
-      if (!credential && !effectiveAccountId) {
-        logger.warn(
-          `No account specified for post ${postId}, using default .env credentials`,
-        );
-        credential = await threadsService.getValidCredential(
-          process.env.THREADS_USER_ID || "",
-        );
-      }
-
-      if (!credential) {
-        throw new Error(
-          "Unable to get valid Threads credentials for publishing",
-        );
-      }
-
-      // Validate post for publishing
-      post.publishingProgress.currentStep = "Validating post...";
-      await post.save();
-
-      this.validatePostForPublishing(post);
-
-      // Update ThreadsAdapter with actual credentials
-      const adapter = new ThreadsAdapter(
-        credential.threadsUserId,
-        credential.accessToken,
-      );
-
-      // Track progress through adapter
-      const progressCallback = (step: string) => {
-        post.publishingProgress!.currentStep = step;
-        post
-          .save()
-          .catch((err) =>
-            log.error("Failed to save progress", { error: err.message }),
-          );
-      };
-
-      // Publish based on post type
-      post.publishingProgress.currentStep = "Publishing to Threads...";
-      await post.save();
-
-      const result = await adapter.publishPost({
-        content: post.content,
-        mediaUrls: post.imageUrls,
-        videoUrl: post.videoUrl,
-        comment: post.comment,
-        progressCallback, // Optional: pass callback if needed in adapter
-      });
-
-      // Update post with result
-      post.threadsPostId = result.platformPostId;
-      post.status = PostStatus.PUBLISHED;
-      post.publishedAt = new Date();
-      post.error = undefined;
-
-      // Update comment status
-      if (result.commentResult) {
-        if (result.commentResult.success) {
-          post.commentStatus = CommentStatus.POSTED;
-          post.threadsCommentId = result.commentResult.commentId;
-          post.commentError = undefined;
-        } else {
-          post.commentStatus = CommentStatus.FAILED;
-          post.commentError = result.commentResult.error;
-          log.warn(`[${postId}] Post succeeded but comment failed`, {
-            error: result.commentResult.error,
-          });
-        }
-      } else if (post.comment) {
-        // Comment existed but wasn't attempted (skipped?)
-        post.commentStatus = CommentStatus.NONE;
-      }
-
-      post.publishingProgress = {
-        status: "published",
-        startedAt: post.publishingProgress?.startedAt,
-        completedAt: new Date(),
-        currentStep: "Published successfully!",
-      };
-
-      // Warning if comment failed
-      if (post.commentStatus === CommentStatus.FAILED) {
-        post.publishingProgress.error = `Post published, but comment failed: ${post.commentError}`;
-      }
-
-      await post.save();
-
-      log.success(`[${postId}] Publishing completed`, {
-        threadsPostId: result.platformPostId,
-        commentStatus: post.commentStatus,
-      });
-
-      return {
-        success: true,
-        threadsPostId: result.platformPostId,
-      };
-    } catch (error) {
-      const post = await this.getPost(postId);
-
-      // Enhanced error logging
-      if (axios.isAxiosError(error)) {
-        log.error("Threads API error during publish", {
-          status: error.response?.status,
-          statusText: error.response?.statusText,
-          responseData: error.response?.data,
-          requestUrl: error.config?.url,
-          method: error.config?.method,
-          postId,
-        });
-      } else {
-        log.error("Non-Axios error during publish", {
-          error: error instanceof Error ? error.message : String(error),
-          stack: error instanceof Error ? error.stack : undefined,
-          postId,
-        });
-      }
-
-      const errorMsg = error instanceof Error ? error.message : String(error);
-
-      post.status = PostStatus.FAILED;
-      post.error = errorMsg;
-      post.publishingProgress = {
-        status: "failed",
-        startedAt: post.publishingProgress?.startedAt,
-        completedAt: new Date(),
-        currentStep: post.publishingProgress?.currentStep,
-        error: errorMsg,
-      };
-      await post.save();
-
-      log.error(`[${postId}] Publishing failed`, { error: errorMsg });
-
-      return {
-        success: false,
-        error: errorMsg,
-      };
+  // REQ-PUB-001
+  async publishPost(postId: string, accountId?: string) {
+    const post = await this.getPost(postId);
+    if (post.publishingNeedsReview || post.threadsPostId ||
+        (post.status !== PostStatus.DRAFT && !(post.status === PostStatus.PUBLISHING && post.publishingExecutionId && !post.scheduledAt))) {
+      throw new Error("Only an unpublished draft can be sent now");
     }
+    this.validatePostForPublishing(post);
+    const execution = await publishingService.accept(post, { accountId });
+    return { success: true, executionId: execution._id, accepted: true };
   }
 
   /**
@@ -364,35 +183,34 @@ export class PostService {
     config: ScheduleConfig,
     accountId?: string,
   ): Promise<IPost> {
-    console.log(`\nPostService.schedulePost() called:`);
-    console.log(`   Post ID: ${postId}`);
-    console.log(`   Account ID: ${accountId || "default"}`);
-    console.log(`   Config:`, config);
-
-    if (config.scheduledAt <= new Date()) {
-      console.log(`Scheduled time is not in the future`);
+    // REQ-UX-001
+    if (!Number.isFinite(config.scheduledAt.getTime()) || config.scheduledAt <= new Date()) {
       throw new Error("Scheduled time must be in the future");
     }
-
-    const post = await this.getPost(postId);
-    console.log(`   Found post: "${post.content.substring(0, 40)}..."`);
-
-    this.validatePostForPublishing(post);
-    console.log(` Post validation passed`);
-
-    post.status = PostStatus.SCHEDULED;
-    post.scheduledAt = config.scheduledAt;
-    post.scheduleConfig = config;
-
-    // Set account ID if provided
-    if (accountId) {
-      post.threadsAccountId = accountId as any;
+    if (config.timeZone && config.pattern !== SchedulePattern.ONCE) {
+      const occurrence = nextScheduledOccurrence(config, new Date(config.scheduledAt.getTime() - 1));
+      if (!occurrence) throw new Error("Choose a range with at least one scheduled occurrence");
+      config = { ...config, scheduledAt: occurrence };
     }
-
-    const savedPost = await post.save();
-    console.log(` Post saved with status: ${savedPost.status}`);
-    console.log(`   Scheduled At: ${savedPost.scheduledAt?.toISOString()}`);
-    console.log(`   Schedule Config:`, savedPost.scheduleConfig);
+    if (accountId) await this.requireActiveAccounts([accountId]);
+    const post = await this.getPost(postId);
+    this.validatePostForPublishing(post);
+    const savedPost = await Post.findOneAndUpdate(
+      {
+        _id: postId,
+        status: { $in: [PostStatus.DRAFT, PostStatus.SCHEDULED] },
+        publishingExecutionId: null,
+        threadsPostId: { $in: [null, ""] },
+      },
+      { $set: {
+        status: PostStatus.SCHEDULED,
+        scheduledAt: config.scheduledAt,
+        scheduleConfig: config,
+        ...(accountId && { threadsAccountId: accountId }),
+      } },
+      { new: true, runValidators: true },
+    );
+    if (!savedPost) throw new Error("Only drafts and unpublished scheduled posts can be scheduled");
 
     // 🎯 EVENT: Notify scheduler of new scheduled post
     // 🐛 BUG FIX #2: Properly await event handler to ensure scheduler updates before returning
@@ -432,8 +250,16 @@ export class PostService {
       throw new Error("Scheduled time must be in the future");
     }
 
-    // Get source post
+    if (config.timeZone && config.pattern !== SchedulePattern.ONCE) {
+      const occurrence = nextScheduledOccurrence(config, new Date(config.scheduledAt.getTime() - 1));
+      if (!occurrence) throw new Error("Choose a range with at least one scheduled occurrence");
+      config = { ...config, scheduledAt: occurrence };
+    }
+    await this.requireActiveAccounts(accountIds);
     const sourcePost = await this.getPost(sourcePostId);
+    if (sourcePost.status !== PostStatus.DRAFT || sourcePost.threadsPostId) {
+      throw new Error("Only drafts can be scheduled to multiple accounts");
+    }
     console.log(
       `   Found source post: "${sourcePost.content.substring(0, 40)}..."`,
     );
@@ -500,64 +326,17 @@ export class PostService {
   }
 
   /**
-   * Get next scheduled publish time for recurring patterns
-   */
-  private getNextScheduleTime(config: ScheduleConfig): Date {
-    const now = new Date();
-    const nextRun = new Date(config.scheduledAt);
-    const [hours, minutes] = (config.time || "09:00").split(":").map(Number);
-
-    switch (config.pattern) {
-      case SchedulePattern.ONCE:
-        return config.scheduledAt;
-
-      case SchedulePattern.WEEKLY: {
-        const daysOfWeek = config.daysOfWeek || [1]; // Default: Monday
-        while (nextRun <= now || !daysOfWeek.includes(nextRun.getDay())) {
-          nextRun.setDate(nextRun.getDate() + 1);
-        }
-        nextRun.setHours(hours, minutes, 0, 0);
-        return nextRun;
-      }
-
-      case SchedulePattern.MONTHLY: {
-        const dayOfMonth = config.dayOfMonth || 1;
-        nextRun.setDate(dayOfMonth);
-        nextRun.setHours(hours, minutes, 0, 0);
-        if (nextRun <= now) {
-          nextRun.setMonth(nextRun.getMonth() + 1);
-        }
-        return nextRun;
-      }
-
-      case SchedulePattern.DATE_RANGE: {
-        nextRun.setHours(hours, minutes, 0, 0);
-        if (nextRun <= now && config.endDate && config.endDate > now) {
-          // Set for next occurrence within range
-          nextRun.setDate(nextRun.getDate() + 1);
-        }
-        return nextRun <= (config.endDate || new Date(2099, 11, 31))
-          ? nextRun
-          : new Date(2099, 11, 31);
-      }
-
-      default:
-        return config.scheduledAt;
-    }
-  }
-
-  /**
    * Cancel scheduled post
    */
   async cancelSchedule(postId: string): Promise<IPost> {
     // REQ-POST-002
     const post = await Post.findOneAndUpdate(
-      { _id: postId, status: PostStatus.SCHEDULED },
-      {
-        $set: { status: PostStatus.DRAFT },
-        $unset: { scheduledAt: 1, scheduleConfig: 1, jobId: 1 },
-      },
-      { new: true },
+      { _id: postId, status: PostStatus.SCHEDULED, publishingDispatchId: null },
+      [
+        { $set: { status: { $cond: [{ $ifNull: ["$threadsPostId", false] }, PostStatus.PUBLISHED, PostStatus.DRAFT] } } },
+        { $unset: ["scheduledAt", "scheduleConfig", "jobId", "publishingExecutionId", "publishingProgress"] },
+      ],
+      { new: true, updatePipeline: true },
     );
     if (!post) throw new Error("Post is not scheduled");
 
@@ -571,7 +350,11 @@ export class PostService {
   async retryFailedPost(postId: string): Promise<IPost | "not-found" | "conflict"> {
     const post = await Post.findById(postId);
     if (!post) return "not-found";
-    if (post.status !== PostStatus.FAILED || post.threadsPostId) return "conflict";
+    if (post.status !== PostStatus.FAILED || post.publishingNeedsReview) return "conflict";
+    if (post.publishingExecutionId) {
+      return await publishingService.retry(post.publishingExecutionId) ? this.getPost(postId) : "conflict";
+    }
+    if (post.threadsPostId) return "conflict";
 
     // An overdue retry needs a new scheduled job ID so BullMQ does not return
     // the retained failed job for the previous execution time.
@@ -583,6 +366,7 @@ export class PostService {
       {
         _id: postId,
         status: PostStatus.FAILED,
+        publishingNeedsReview: { $ne: true },
         threadsPostId: { $in: [null, ""] },
       },
       {
@@ -630,6 +414,7 @@ export class PostService {
       randomizeOrder?: boolean;
       seed?: number;
       accountId?: string;
+      accountIds?: string[];
     },
   ): Promise<
     Array<{
@@ -649,6 +434,16 @@ export class PostService {
     if (startTime < new Date()) {
       throw new Error("Start time must be in the future");
     }
+
+    if (new Set(postIds).size !== postIds.length || !postIds.every(isObjectIdOrHexString)) {
+      throw new Error("Choose distinct, valid posts");
+    }
+    const targets = options?.accountIds ?? (options?.accountId ? [options.accountId] : []);
+    if (targets.length) await this.requireActiveAccounts(targets);
+    const drafts = await Post.find({ _id: { $in: postIds }, status: PostStatus.DRAFT, threadsPostId: { $in: [null, ""] } });
+    if (drafts.length !== postIds.length) throw new Error("Only drafts can be scheduled in bulk");
+    drafts.forEach((post) => this.validatePostForPublishing(post));
+    const accountsByPost = new Map(postIds.map((id, index) => [id, targets[index % targets.length]]));
 
     const postCount = postIds.length;
     const totalDuration = endTime.getTime() - startTime.getTime();
@@ -754,7 +549,7 @@ export class PostService {
       const post = await this.schedulePost(
         postId,
         scheduleConfig,
-        options?.accountId,
+        accountsByPost.get(postId),
       );
       results.push({ post, scheduledAt });
 
@@ -803,23 +598,8 @@ export class PostService {
         }
 
         if (post.status === PostStatus.SCHEDULED) {
-          post.status = PostStatus.DRAFT;
-          post.scheduledAt = undefined;
-          post.scheduleConfig = undefined;
-          await post.save();
+          await this.cancelSchedule(postId);
           cancelled++;
-          log.success(`Cancelled scheduled post ${postId}`);
-
-          // Notify event-driven scheduler to remove the post
-          // 🐛 BUG FIX #2: Properly await event handler
-          if (process.env.USE_EVENT_DRIVEN_SCHEDULER === "true") {
-            try {
-              await eventDrivenScheduler.onPostCancelled(postId);
-            } catch (err) {
-              log.warn(`Failed to notify scheduler of cancellation: ${err}`);
-              // Don't throw - post is already cancelled
-            }
-          }
         }
       } catch (error) {
         log.error(`Error cancelling post ${postId}:`, {
@@ -833,16 +613,6 @@ export class PostService {
     );
 
     return { cancelled, alreadyPublished, notFound };
-  }
-
-  /**
-   * Reset post to draft (for retry after failure)
-   */
-  async resetToDraft(postId: string): Promise<IPost> {
-    const post = await this.getPost(postId);
-    post.status = PostStatus.DRAFT;
-    post.error = undefined;
-    return post.save();
   }
 
   /**
@@ -860,7 +630,7 @@ export class PostService {
     // Media posts need at least one image/video
     if (
       post.postType !== PostType.TEXT &&
-      (!post.imageUrls || post.imageUrls.length === 0)
+      (!post.imageUrls || post.imageUrls.length === 0) && !post.videoUrl
     ) {
       throw new Error(
         `${post.postType} posts require at least one image/video URL`,
@@ -922,25 +692,16 @@ export class PostService {
     return { success: true, modifiedCount: result.modifiedCount || 0 };
   }
 
-  /**
-   * Bulk update status for multiple posts
-   */
-  async bulkUpdateStatus(
-    postIds: string[],
-    newStatus: PostStatus,
-  ): Promise<{ success: boolean; modifiedCount: number }> {
-    const result = await Post.updateMany(
-      { _id: { $in: postIds } },
-      { $set: { status: newStatus } },
-    );
-
-    log.info(
-      `Bulk updated status to ${newStatus} for ${result.modifiedCount} posts`,
-      { postIds: postIds.length },
-    );
-
-    return { success: true, modifiedCount: result.modifiedCount || 0 };
+  private async requireActiveAccounts(accountIds: string[]): Promise<void> {
+    if (!accountIds.length || !accountIds.every(isObjectIdOrHexString) ||
+        await ThreadsCredential.countDocuments({
+          _id: { $in: accountIds },
+          status: CredentialStatus.ACTIVE,
+        }) !== new Set(accountIds).size) {
+      throw new Error("Choose active Threads accounts");
+    }
   }
+
 }
 
 export const postService = new PostService();

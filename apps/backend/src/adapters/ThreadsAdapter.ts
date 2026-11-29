@@ -53,43 +53,44 @@ export class ThreadsAdapter extends BasePlatformAdapter {
     return text.match(urlRegex) || [];
   }
 
-  /**
-   * Split comment into parts if it exceeds link limit
-   */
-  private splitCommentByLinkLimit(
-    text: string,
-    maxLinks: number = 5
-  ): string[] {
-    const lines = text.split("\n");
+  // REQ-PUB-002
+  splitComment(text: string): string[] {
     const parts: string[] = [];
-    let currentPart = "";
-    let currentLinkCount = 0;
-
-    for (const line of lines) {
-      const lineUrls = this.extractUrls(line);
-      const lineUrlCount = lineUrls.length;
-
-      // If adding this line would exceed limit, start a new part
-      if (currentLinkCount + lineUrlCount > maxLinks && currentPart.trim()) {
-        parts.push(currentPart.trim());
-        currentPart = line;
-        currentLinkCount = lineUrlCount;
-      } else {
-        if (currentPart) {
-          currentPart += "\n" + line;
-        } else {
-          currentPart = line;
-        }
-        currentLinkCount += lineUrlCount;
+    let part = "";
+    let links = 0;
+    for (const token of text.split(/(\s+)/)) {
+      const count = this.extractUrls(token).length;
+      if (count && links === 5) {
+        parts.push(part.trim());
+        part = "";
+        links = 0;
       }
+      part += token;
+      links += count;
     }
+    if (part.trim()) parts.push(part.trim());
+    return parts;
+  }
 
-    // Add remaining part
-    if (currentPart.trim()) {
-      parts.push(currentPart.trim());
+  createReplyContainer(postId: string, text: string): Promise<string> {
+    return this.createCommentContainer(postId, text);
+  }
+
+  // REQ-PUB-001
+  async createPostContainer(data: PublishPostData): Promise<string> {
+    if (!this.userId || !this.accessToken) throw new Error("Threads credentials are missing");
+    if (data.videoUrl) return this.createVideoContainer(data.content, data.videoUrl);
+    if (data.mediaUrls && data.mediaUrls.length > 1) {
+      return this.createCarouselContainer(data.content, data.mediaUrls);
     }
+    if (data.mediaUrls?.length === 1) {
+      return this.createImageContainer(data.content, data.mediaUrls[0]);
+    }
+    return this.createTextContainer(data.content);
+  }
 
-    return parts.length > 0 ? parts : [text];
+  sendContainerOnce(containerId: string): Promise<string> {
+    return this.publishContainer(containerId, 1);
   }
 
   async publishPost(data: PublishPostData): Promise<PublishResult> {
@@ -115,51 +116,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
         };
       }
 
-      // Step 1: Determine post type and create media containers
-      let containerId: string;
-
-      if (data.videoUrl) {
-        // ✅ PHASE 2: Report progress
-        data.progressCallback?.("Creating video container...");
-        log.debug("Creating video container");
-        // Video post
-        containerId = await this.createVideoContainer(
-          data.content,
-          data.videoUrl
-        );
-        log.debug(` Video container created: ${containerId}`);
-      } else if (data.mediaUrls && data.mediaUrls.length > 1) {
-        // ✅ PHASE 2: Report progress
-        data.progressCallback?.(
-          `Creating carousel with ${data.mediaUrls.length} images...`
-        );
-        log.debug(
-          `Creating carousel container with ${data.mediaUrls.length} images`
-        );
-        // Carousel post
-        containerId = await this.createCarouselContainer(
-          data.content,
-          data.mediaUrls
-        );
-        log.debug(` Carousel container created: ${containerId}`);
-      } else if (data.mediaUrls && data.mediaUrls.length === 1) {
-        // ✅ PHASE 2: Report progress
-        data.progressCallback?.("Creating image container...");
-        log.debug(`Creating image container`);
-        // Single image post
-        containerId = await this.createImageContainer(
-          data.content,
-          data.mediaUrls[0]
-        );
-        log.debug(` Image container created: ${containerId}`);
-      } else {
-        // ✅ PHASE 2: Report progress
-        data.progressCallback?.("Creating text post...");
-        log.debug("Creating text-only container");
-        // Text-only post
-        containerId = await this.createTextContainer(data.content);
-        log.debug(` Text container created: ${containerId}`);
-      }
+      const containerId = await this.createPostContainer(data);
 
       // Step 2: Publish the container
       // ✅ PHASE 2: Report progress
@@ -267,7 +224,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
 
       if (commentUrls.length > 5) {
         // Split comment into multiple parts
-        const commentParts = this.splitCommentByLinkLimit(comment, 5);
+        const commentParts = this.splitComment(comment);
         log.info(
           `Comment split into ${commentParts.length} parts due to link limit`
         );
@@ -585,7 +542,8 @@ export class ThreadsAdapter extends BasePlatformAdapter {
 
         const response = await axios.post(
           `${this.baseUrl}/${this.userId}/threads_publish`,
-          payload
+          payload,
+          { timeout: 30_000 }
         );
 
         log.info(` Container published`, {
@@ -651,6 +609,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
       const response = await axios.get(
         `${this.baseUrl}/${containerId}`,
         {
+          timeout: 15_000,
           params: {
             fields: "status,error_message",
             access_token: this.accessToken,

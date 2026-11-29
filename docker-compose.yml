@@ -66,6 +66,9 @@ services:
       - REDIS_PORT=6379
       - TZ=Asia/Ho_Chi_Minh
       - USE_EVENT_DRIVEN_SCHEDULER=false
+      - CONTENT_LLM_URL
+      - CONTENT_LLM_MODEL
+      - CONTENT_LLM_API_KEY
     depends_on:
       - mongodb
       - redis

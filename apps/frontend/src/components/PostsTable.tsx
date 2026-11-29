@@ -13,9 +13,12 @@ import type { StoredCredential } from "@/hooks/useCredentials";
 interface PostsTableProps {
   posts: Post[];
   selectedIds: Set<string>;
+  onSelectAll: (checked: boolean) => void;
   onSelectPost: (id: string) => void;
   onEditPost: (post: Post) => void;
   onPublish: (postId: string) => void;
+  onRetryPublish: (postId: string) => void;
+  onRetryComment: (postId: string) => void;
   onSchedule: (postId: string) => void;
   onCancel: (postId: string) => void;
   onDelete: (postId: string) => void;
@@ -29,9 +32,12 @@ interface PostsTableProps {
 export const PostsTable = ({
   posts,
   selectedIds,
+  onSelectAll,
   onSelectPost,
   onEditPost,
   onPublish,
+  onRetryPublish,
+  onRetryComment,
   onSchedule,
   onCancel,
   onDelete,
@@ -43,16 +49,6 @@ export const PostsTable = ({
 }: PostsTableProps) => {
   const allSelected = posts.length > 0 && selectedIds.size === posts.length;
 
-  const handleSelectAll = () => {
-    posts.forEach((post) => {
-      if (!allSelected && !selectedIds.has(post._id)) {
-        onSelectPost(post._id);
-      } else if (allSelected && selectedIds.has(post._id)) {
-        onSelectPost(post._id);
-      }
-    });
-  };
-
   if (posts.length === 0) {
     return (
       <div className="text-center py-12 text-gray-500">
@@ -63,16 +59,22 @@ export const PostsTable = ({
 
   return (
     <div className="overflow-x-auto relative">
-      <Table>
-        <TableHeader>
+      <div className="mb-2 flex items-center gap-2 lg:hidden">
+        <Checkbox id="select-visible-posts" checked={allSelected || (selectedIds.size > 0 ? "indeterminate" : false)}
+          onCheckedChange={(checked) => onSelectAll(checked === true)} />
+        <label htmlFor="select-visible-posts" className="text-sm">Select all visible posts</label>
+      </div>
+      <Table className="block lg:table">
+        <TableHeader className="hidden lg:table-header-group">
           <TableRowComponent>
             <TableHead className="w-12 sticky left-0 z-20 bg-white shadow-[2px_0_4px_rgba(0,0,0,0.05)]">
               <Checkbox
-                checked={allSelected}
-                onCheckedChange={handleSelectAll}
+                aria-label="Select all visible posts"
+                checked={allSelected || (selectedIds.size > 0 ? "indeterminate" : false)}
+                onCheckedChange={(checked) => onSelectAll(checked === true)}
               />
             </TableHead>
-            <TableHead className="min-w-[300px] max-w-[500px]">
+            <TableHead className="min-w-[180px] max-w-[400px]">
               Content
             </TableHead>
             <TableHead>Status</TableHead>
@@ -87,7 +89,7 @@ export const PostsTable = ({
             </TableHead>
           </TableRowComponent>
         </TableHeader>
-        <TableBody>
+        <TableBody className="grid gap-3 lg:table-row-group">
           {posts.map((post) => (
             <PostRow
               key={post._id}
@@ -96,6 +98,8 @@ export const PostsTable = ({
               onSelect={onSelectPost}
               onEdit={onEditPost}
               onPublish={onPublish}
+              onRetryPublish={onRetryPublish}
+              onRetryComment={onRetryComment}
               onSchedule={onSchedule}
               onCancel={onCancel}
               onDelete={onDelete}

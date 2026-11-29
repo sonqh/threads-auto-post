@@ -24,6 +24,7 @@ export interface ScheduleConfig {
   dayOfMonth?: number;
   endDate?: string;
   time?: string;
+  timeZone?: string;
 }
 
 export interface Post {
@@ -32,10 +33,17 @@ export interface Post {
   postType: PostTypeType | string;
   status: PostStatusType | string;
   imageUrls: string[];
+  videoUrl?: string;
   topic?: string;
   skipAI?: boolean;
   comment?: string;
+  commentStatus?: "NONE" | "PENDING" | "POSTING" | "POSTED" | "FAILED";
+  commentError?: string;
+  commentNeedsReview?: boolean;
   threadsPostId?: string;
+  publishingExecutionId?: string;
+  publishingNeedsReview?: boolean;
+  latestPublishedExecutionId?: string;
   threadsAccountId?: string;
   scheduledAt?: string | Date;
   scheduleConfig?: ScheduleConfig;

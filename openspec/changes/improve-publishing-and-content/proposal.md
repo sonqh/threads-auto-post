@@ -10,6 +10,7 @@ Publish Now and scheduled publishing run through different code paths. Operators
 - Preserve the selected Threads account throughout the workflow and surface uncertain results for review.
 - Keep comment retry attached to the published post and track progress across comment parts.
 - Add content suggestions to the draft editor. The operator reviews, edits, and explicitly saves a suggestion as a draft.
+- Make account targets, local schedule times, and the scope of bulk actions explicit. Improve post discovery, failure recovery, Excel import review, and keyboard navigation.
 
 ## Capabilities
 
@@ -17,6 +18,7 @@ Publish Now and scheduled publishing run through different code paths. Operators
 
 - `publishing-execution` tracks each publication and the comments attached to its platform post.
 - `content-drafts` generates draft suggestions that the operator can review and save.
+- `operator-workflow` defines the operator's controls for drafting, scheduling, and recovering posts.
 
 ### Modified Capabilities
 

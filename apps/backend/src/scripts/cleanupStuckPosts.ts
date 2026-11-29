@@ -17,7 +17,7 @@
 import dotenv from "dotenv";
 import { connectDatabase } from "../config/database.js";
 import { Post, PostStatus } from "../models/Post.js";
-import { log } from "../config/logger.js";
+import { recoverLegacyPublishing } from "../services/recoverLegacyPublishing.js";
 
 dotenv.config();
 
@@ -48,6 +48,7 @@ async function cleanupStuckPosts(timeoutSeconds: number = DEFAULT_TIMEOUT_SECOND
     // Find all posts stuck in PUBLISHING status
     const stuckPosts = await Post.find({
       status: PostStatus.PUBLISHING,
+      publishingExecutionId: null,
     });
 
     stats.total = stuckPosts.length;
@@ -60,54 +61,31 @@ async function cleanupStuckPosts(timeoutSeconds: number = DEFAULT_TIMEOUT_SECOND
 
     const cutoffTime = new Date(Date.now() - timeoutSeconds * 1000);
     console.log(`Cutoff time: ${cutoffTime.toISOString()}`);
-    console.log(`   (Posts stuck for more than ${timeoutSeconds}s will be marked as FAILED)\n`);
+    console.log(`Recovering legacy posts stuck for more than ${timeoutSeconds}s\n`);
 
     for (const post of stuckPosts) {
-      const startedAt = post.publishingProgress?.startedAt;
-      
-      if (!startedAt) {
-        // No start time - definitely stuck, mark as failed
-        console.log(`Post ${post._id}: No start time recorded`);
-        await markAsFailed(post, "Publishing started but no timestamp recorded");
-        stats.fixed++;
+      const startedAt = post.publishingProgress?.startedAt ?? post.updatedAt;
+      if (startedAt >= cutoffTime) {
+        stats.skipped++;
         continue;
       }
-
-      const elapsedSeconds = Math.floor((Date.now() - new Date(startedAt).getTime()) / 1000);
-      
-      if (new Date(startedAt) < cutoffTime) {
-        // Stuck for too long
-        console.log(`Post ${post._id}: Stuck for ${elapsedSeconds}s (${Math.floor(elapsedSeconds / 60)}m)`);
-        console.log(`   Content: "${post.content.substring(0, 50)}..."`);
-        console.log(`   Last step: ${post.publishingProgress?.currentStep || "Unknown"}`);
-        
-        await markAsFailed(
-          post,
-          `Publishing timed out after ${elapsedSeconds}s. Last step: ${post.publishingProgress?.currentStep || "Unknown"}`
-        );
-        stats.fixed++;
-      } else {
-        // Still within timeout - might be actively publishing
-        console.log(`Post ${post._id}: Publishing for ${elapsedSeconds}s (still within timeout)`);
+      const recovered = await recoverLegacyPublishing(post);
+      if (!recovered) {
         stats.skipped++;
+        continue;
       }
+      stats.fixed++;
+      console.log(`Post ${post._id}: ${recovered.publishingNeedsReview ? "Needs review on Threads" : "Recovered recorded publication"}`);
     }
 
     console.log("\n" + "=".repeat(60));
     console.log("Cleanup Summary:");
     console.log("=".repeat(60));
     console.log(`Total posts checked:     ${stats.total}`);
-    console.log(`Fixed (marked as FAILED): ${stats.fixed}`);
-    console.log(`Skipped (still active):   ${stats.skipped}`);
+    console.log(`Recovered:                ${stats.fixed}`);
+    console.log(`Skipped:                  ${stats.skipped}`);
     console.log(`Errors:                   ${stats.errors}`);
     console.log("=".repeat(60) + "\n");
-
-    if (stats.fixed > 0) {
-      console.log("Cleanup complete! Fixed posts are now marked as FAILED.");
-      console.log("   Users can retry them from the UI.\n");
-    } else {
-      console.log("No cleanup needed - all posts are within timeout.\n");
-    }
 
   } catch (error) {
     console.error("\nCleanup failed:", error);
@@ -115,24 +93,6 @@ async function cleanupStuckPosts(timeoutSeconds: number = DEFAULT_TIMEOUT_SECOND
   }
 
   return stats;
-}
-
-async function markAsFailed(post: any, errorMessage: string) {
-  try {
-    post.status = PostStatus.FAILED;
-    post.error = errorMessage;
-    post.publishingProgress = {
-      ...post.publishingProgress,
-      status: "failed",
-      completedAt: new Date(),
-      error: errorMessage,
-    };
-    await post.save();
-    console.log(`   Marked as FAILED\n`);
-  } catch (error) {
-    console.error(`   Failed to update post:`, error);
-    throw error;
-  }
 }
 
 // Parse command line arguments

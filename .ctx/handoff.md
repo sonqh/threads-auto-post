@@ -1,15 +1,31 @@
 # Handoff
 change: improve-publishing-and-content
 current: none
-base: 2026-11-28T18:42:56.025Z
-as_of: 2026-11-29T09:14:31.771Z
+base: 2026-11-29T10:15:29.696Z
+as_of: 2026-11-29T10:30:44.456Z
 done:
+- improve-publishing-and-content/0.1
+- improve-publishing-and-content/0.2
+- improve-publishing-and-content/1.1
+- improve-publishing-and-content/1.2
+- improve-publishing-and-content/1.3
+- improve-publishing-and-content/1.4
+- improve-publishing-and-content/1.5
+- improve-publishing-and-content/2.1
+- improve-publishing-and-content/2.2
+- improve-publishing-and-content/3.1
 - stabilize-post-workflow/1.1
 reopened:
-- stabilize-post-workflow/1.1 Refresh verification after the dependency and logging updates (at 2026-11-29T09:12:41.993Z)
-- stabilize-post-workflow/1.1 Refresh evidence after preserving Express 4 empty-body handling (at 2026-11-29T09:14:24.268Z)
+- improve-publishing-and-content/0.1 Refresh evidence for the final shared publishing and operator workflow (at 2026-11-29T10:26:51.655Z)
+- improve-publishing-and-content/0.2 Refresh evidence for the final shared publishing and operator workflow (at 2026-11-29T10:27:01.719Z)
+- improve-publishing-and-content/1.1 Refresh evidence for the final shared publishing and operator workflow (at 2026-11-29T10:27:11.757Z)
+- improve-publishing-and-content/1.2 Refresh evidence for the final shared publishing and operator workflow (at 2026-11-29T10:27:18.802Z)
+- improve-publishing-and-content/1.3 Refresh evidence for the final shared publishing and operator workflow (at 2026-11-29T10:27:28.990Z)
+- improve-publishing-and-content/1.4 Refresh evidence for the final shared publishing and operator workflow (at 2026-11-29T10:27:39.361Z)
+- stabilize-post-workflow/1.1 Refresh evidence for the final shared publishing and operator workflow (at 2026-11-29T10:27:49.665Z)
 open_questions:
-- Q1 plan ready for improve-publishing-and-content. Approve to start the tasks? (task improve-publishing-and-content, 2026-11-29)
+- Q2 archive improve-publishing-and-content? (task improve-publishing-and-content, 2026-11-29)
 resolved:
-next: improve-publishing-and-content/1.1  Persist and atomically claim publishing executions. Cover duplicate enqueue, lost enqueue, and ambiguous Meta responses with a fake Threads API.
-evidence: 1 task(s), 1 command, 0 manual
+- Q1 plan ready for improve-publishing-and-content. Approve to start the tasks? (task improve-publishing-and-content, 2026-11-29) answer: Son approved the implementation of the publishing and content improvements and all UI/UX findings.
+next: no open task
+evidence: 11 task(s), 11 command, 0 manual

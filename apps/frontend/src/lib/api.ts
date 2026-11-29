@@ -1,6 +1,21 @@
 import axios, { type AxiosRequestConfig } from "axios";
+import type { ScheduleConfig } from "@/types";
 
 const API_BASE_URL = "/api";
+
+export function getApiErrorMessage(error: unknown, fallback: string): string {
+  if (axios.isAxiosError<{ error?: string }>(error) && typeof error.response?.data?.error === "string") {
+    return error.response.data.error;
+  }
+  return error instanceof Error ? error.message : fallback;
+}
+
+export const contentApi = {
+  async generateSuggestion(brief: string, language: string, signal: AbortSignal): Promise<{ text: string }> {
+    const { data } = await axios.post<{ text: string }>(`${API_BASE_URL}/content/suggestions`, { brief, language }, { signal });
+    return data;
+  },
+};
 
 export interface Post {
   _id: string;
@@ -10,20 +25,19 @@ export interface Post {
   status: "DRAFT" | "PUBLISHING" | "SCHEDULED" | "PUBLISHED" | "FAILED";
   skipAI?: boolean;
   threadsPostId?: string;
+  publishingExecutionId?: string;
+  publishingNeedsReview?: boolean;
+  latestPublishedExecutionId?: string;
   postType: "TEXT" | "IMAGE" | "CAROUSEL" | "VIDEO";
   comment?: string;
+  commentStatus?: "NONE" | "PENDING" | "POSTING" | "POSTED" | "FAILED";
+  commentError?: string;
+  commentNeedsReview?: boolean;
   videoUrl?: string;
   imageUrls: string[];
   mergeLinks?: string;
   scheduledAt?: string;
-  scheduleConfig?: {
-    pattern: "ONCE" | "WEEKLY" | "MONTHLY" | "DATE_RANGE";
-    scheduledAt: string;
-    daysOfWeek?: number[];
-    dayOfMonth?: number;
-    endDate?: string;
-    time?: string;
-  };
+  scheduleConfig?: ScheduleConfig;
   publishingProgress?: {
     status: "pending" | "publishing" | "published" | "failed";
     startedAt?: string;
@@ -108,14 +122,7 @@ export const postsApi = {
 
   async schedulePost(
     id: string,
-    config: {
-      pattern: "ONCE" | "WEEKLY" | "MONTHLY" | "DATE_RANGE";
-      scheduledAt: string;
-      daysOfWeek?: number[];
-      dayOfMonth?: number;
-      endDate?: string;
-      time?: string;
-    },
+    config: ScheduleConfig,
     accountIds?: string[],
   ): Promise<Post> {
     const response = await axios.post(`${API_BASE_URL}/posts/${id}/schedule`, {
@@ -127,14 +134,7 @@ export const postsApi = {
 
   async scheduleToMultipleAccounts(
     id: string,
-    config: {
-      pattern: "ONCE" | "WEEKLY" | "MONTHLY" | "DATE_RANGE";
-      scheduledAt: string;
-      daysOfWeek?: number[];
-      dayOfMonth?: number;
-      endDate?: string;
-      time?: string;
-    },
+    config: ScheduleConfig,
     accountIds: string[],
   ): Promise<{
     success: boolean;
@@ -178,10 +178,9 @@ export const postsApi = {
     id: string,
     accountId?: string,
   ): Promise<{
-    success: boolean;
-    threadsPostId?: string;
-    error?: string;
-    post?: Post;
+    success: true;
+    accepted: true;
+    executionId: string;
   }> {
     const response = await axios.post(
       `${API_BASE_URL}/posts/${id}/publish`,
@@ -198,6 +197,7 @@ export const postsApi = {
       randomizeOrder?: boolean;
       seed?: number;
       accountId?: string;
+      accountIds?: string[];
     },
   ): Promise<{
     success: boolean;
@@ -206,6 +206,7 @@ export const postsApi = {
       postId: string;
       content: string;
       scheduledAt: string;
+      accountId?: string;
       status: string;
     }>;
     timeRange: {
@@ -236,21 +237,8 @@ export const postsApi = {
     return response.data;
   },
 
-  async bulkUpdateStatus(
-    postIds: string[],
-    newStatus: string,
-  ): Promise<{
-    success: boolean;
-    modifiedCount: number;
-    message: string;
-  }> {
-    const response = await axios.post(
-      `${API_BASE_URL}/posts/bulk-update-status`,
-      {
-        postIds,
-        newStatus,
-      },
-    );
+  async retryComment(id: string): Promise<{ accepted: true }> {
+    const response = await axios.post(`${API_BASE_URL}/posts/${id}/retry-comment`);
     return response.data;
   },
 
@@ -311,6 +299,11 @@ export const postsApi = {
 };
 
 export const monitoringApi = {
+  async getPublishingAttention(): Promise<{ delayedEnqueue: number; needsReview: number }> {
+    const { data } = await axios.get<{ delayedEnqueue: number; needsReview: number }>(`${API_BASE_URL}/posts/monitoring/publishing`);
+    return data;
+  },
+
   async getQueueStats(): Promise<{
     totalJobs: number;
     activeJobs: number;
@@ -377,7 +370,7 @@ export const monitoringApi = {
 };
 
 export const excelApi = {
-  async importExcel(file: File): Promise<{
+  async importExcel(file: File, rows?: number[]): Promise<{
     success: boolean;
     imported: number;
     errors: number;
@@ -386,6 +379,7 @@ export const excelApi = {
   }> {
     const formData = new FormData();
     formData.append("file", file);
+    if (rows) formData.append("rows", JSON.stringify(rows));
     const response = await axios.post(
       `${API_BASE_URL}/excel/import`,
       formData,
@@ -414,6 +408,13 @@ export const excelApi = {
       }>;
     }>;
     totalRows: number;
+    rows: Array<{
+      row: number;
+      content: string;
+      postType?: string;
+      error?: string;
+      duplicateType?: "EXACT" | "CONTENT_ONLY";
+    }>;
   }> {
     const formData = new FormData();
     formData.append("file", file);

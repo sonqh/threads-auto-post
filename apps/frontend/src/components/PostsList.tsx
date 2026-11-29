@@ -4,11 +4,9 @@ import {
   ArrowUp,
   ArrowDown,
   Plus,
-  Users,
-  UserCircle,
-  Star,
+  FileUp,
 } from "lucide-react";
-import React, { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import {
   usePostList,
   useThreadsPublish,
@@ -22,12 +20,12 @@ import { SchedulerModal } from "./SchedulerModal";
 import { BulkSchedulerModal } from "./BulkSchedulerModal";
 import { Pagination } from "./Pagination";
 import { Button } from "./ui/button";
+import { Modal } from "./ui/dialog";
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "./ui/card";
 import {
   Select,
@@ -43,16 +41,26 @@ import {
   type PostStatusType,
   type ScheduleConfig,
 } from "@/types";
-import { LinksModal } from "./LinksModal";
-import { postsApi } from "../lib/api";
+import { ExcelImporter } from "./ExcelImporter";
+import { getApiErrorMessage, postsApi } from "../lib/api";
 
-const STATUS_FILTERS = ["" as const, ...Object.values(PostStatus)] as const;
+const STATUS_FILTERS = [
+  { value: "", label: "All Posts" },
+  { value: PostStatus.DRAFT, label: "Drafts" },
+  { value: PostStatus.SCHEDULED, label: "Scheduled" },
+  { value: PostStatus.PUBLISHING, label: "Publishing" },
+  { value: "NEEDS_ATTENTION", label: "Needs Attention" },
+  { value: PostStatus.PUBLISHED, label: "Published" },
+] as const;
+type StatusFilter = PostStatusType | "" | "NEEDS_ATTENTION";
 
-export const PostsList: React.FC = () => {
+// REQ-UX-003
+export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }) {
   const { selectedAccountId, setSelectedAccount } = useAccountContext();
   const {
     posts,
     loading,
+    error: postsError,
     total,
     page,
     limit,
@@ -65,31 +73,28 @@ export const PostsList: React.FC = () => {
   } = usePostList();
   const { publish, schedulePost, cancelSchedule, publishing } =
     useThreadsPublish();
-  const { credentials } = useCredentials();
+  const { credentials, loading: loadingAccounts, error: accountsError, fetchCredentials } = useCredentials();
   // Modal State
-  const [showLinksModal, setShowLinksModal] = useState(false);
-  const [linksModalPost, setLinksModalPost] = useState<Post | null>(null);
+  const [showImporter, setShowImporter] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingPost, setEditingPost] = useState<Post | null>(null);
-  const [scheduleTarget, setScheduleTarget] = useState<{
-    postId: string;
-    accountId: string | null;
-  } | null>(null);
-  const schedulingPostId =
-    scheduleTarget && scheduleTarget.accountId === selectedAccountId
-      ? scheduleTarget.postId
-      : null;
+  const [scheduleTarget, setScheduleTarget] = useState<Post | null>(null);
   const [showBulkSchedulerModal, setShowBulkSchedulerModal] = useState(false);
+  const [showSameTimeModal, setShowSameTimeModal] = useState(false);
+  const [deleteTargets, setDeleteTargets] = useState<Post[]>([]);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const [actionNotice, setActionNotice] = useState("");
+  const activeAccounts = useMemo(() => credentials.filter((account) => account.status === "ACTIVE"), [credentials]);
+  const targetForPost = useCallback((post: Post) => post.threadsAccountId
+    ? activeAccounts.find((account) => account.id === post.threadsAccountId)
+    : activeAccounts.find((account) => account.isDefault), [activeAccounts]);
   const [selectedPosts, setSelectedPosts] = useState<Set<string>>(new Set());
   const [pageSize, setPageSize] = useState(limit);
   const [sortBy, setSortBy] = useState<
     "createdAt" | "scheduledAt" | "publishedAt"
   >("createdAt");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
-  const [showBulkStatusModal, setShowBulkStatusModal] = useState(false);
-  const [bulkStatusValue, setBulkStatusValue] = useState<PostStatusType>(
-    PostStatus.DRAFT,
-  );
   const [postTypeFilter, setPostTypeFilter] = useState<string | "">(() => {
     // Read postType from URL on mount
     const params = new URLSearchParams(window.location.search);
@@ -97,56 +102,23 @@ export const PostsList: React.FC = () => {
   });
 
   // UI State
-  const [selectedStatus, setSelectedStatus] = useState<PostStatusType | "">(
+  const [selectedStatus, setSelectedStatus] = useState<StatusFilter>(
     () => {
       // Read status from URL on mount
       const params = new URLSearchParams(window.location.search);
       const statusParam = params.get("status");
       return statusParam &&
-        Object.values(PostStatus).includes(statusParam as PostStatusType)
-        ? (statusParam as PostStatusType)
+        (statusParam === "NEEDS_ATTENTION" || Object.values(PostStatus).includes(statusParam as PostStatusType))
+        ? (statusParam as StatusFilter)
         : "";
     },
   );
 
-  // Calculate post counts per account for quick switcher
-  const [postCountsByAccount, setPostCountsByAccount] = useState<
-    Record<string, number>
-  >({});
-
-  // Fetch post counts for each account
-  useEffect(() => {
-    const fetchPostCounts = async () => {
-      const counts: Record<string, number> = {};
-
-      // Get count for "All Accounts"
-      const allResult = await postsApi.getPosts({ limit: 0 });
-      counts["all"] = allResult.total;
-
-      // Get count for each specific account
-      for (const cred of credentials) {
-        try {
-          const result = await postsApi.getPosts({
-            accountId: cred.id,
-            limit: 0,
-          });
-          counts[cred.id] = result.total;
-        } catch (error) {
-          console.error(`Failed to get count for ${cred.id}`, error);
-          counts[cred.id] = 0;
-        }
-      }
-
-      setPostCountsByAccount(counts);
-    };
-
-    if (credentials.length > 0) {
-      fetchPostCounts();
-    }
-  }, [credentials, selectedStatus, page]); // Refresh counts when status or page changes
-
   const handleAccountChange = (accountId: string) => {
-    if (accountId !== selectedAccountId) setScheduleTarget(null);
+    if (accountId !== selectedAccountId) {
+      setScheduleTarget(null);
+      setSelectedPosts(new Set());
+    }
     setSelectedAccount(accountId);
   };
 
@@ -201,17 +173,6 @@ export const PostsList: React.FC = () => {
     });
   }, []);
 
-  const handleSelectAll = useCallback(
-    (selected: boolean) => {
-      if (selected) {
-        setSelectedPosts(new Set(posts.map((p) => p._id)));
-      } else {
-        setSelectedPosts(new Set());
-      }
-    },
-    [posts],
-  );
-
   // Handler for sorting
   const handleSort = useCallback(
     (field: "createdAt" | "scheduledAt" | "publishedAt") => {
@@ -228,7 +189,7 @@ export const PostsList: React.FC = () => {
   );
 
   // Sort posts in memory
-  const sortedPosts = useCallback(() => {
+  const sortedPosts = useMemo(() => {
     let filtered = [...posts];
 
     // Filter by postType if selected
@@ -264,52 +225,72 @@ export const PostsList: React.FC = () => {
       const comparison = aTime - bTime;
       return sortDirection === "asc" ? comparison : -comparison;
     });
-  }, [posts, sortBy, sortDirection, postTypeFilter])();
+  }, [posts, sortBy, sortDirection, postTypeFilter]);
 
-  // Handlers - Bulk Actions
-  const handleBulkDelete = useCallback(
-    async (ids: string[]) => {
-      if (!confirm(`Are you sure you want to delete ${ids.length} post(s)?`)) {
-        return;
-      }
-
-      try {
-        await bulkDelete(ids);
-        setSelectedPosts(new Set());
-        await fetchPosts(
-          selectedStatus || undefined,
-          page,
-          undefined,
-          selectedAccountId || undefined,
-        );
-      } catch (error) {
-        console.error("Failed to delete posts:", error);
-        alert("Failed to delete posts. Please try again.");
-      }
-    },
-    [bulkDelete, fetchPosts, selectedStatus, page, selectedAccountId],
+  const selectedVisiblePosts = useMemo(
+    () => sortedPosts.filter((post) => selectedPosts.has(post._id)),
+    [selectedPosts, sortedPosts],
   );
-
-  const handleBulkSchedule = useCallback(
-    async (ids: string[], config: ScheduleConfig) => {
-      try {
-        for (const id of ids) {
-          await schedulePost(id, config);
-        }
-        setSelectedPosts(new Set());
-        await fetchPosts(
-          selectedStatus || undefined,
-          page,
-          undefined,
-          selectedAccountId || undefined,
-        );
-      } catch (error) {
-        console.error("Failed to schedule posts:", error);
-        alert("Failed to schedule posts. Please try again.");
-      }
-    },
-    [schedulePost, fetchPosts, selectedStatus, page, selectedAccountId],
+  const selectedVisibleIds = useMemo(
+    () => new Set(selectedVisiblePosts.map((post) => post._id)),
+    [selectedVisiblePosts],
   );
+  const selectedDrafts = selectedVisiblePosts.length > 0 && selectedVisiblePosts.every((post) => post.status === "DRAFT");
+  const selectedScheduled = selectedVisiblePosts.length > 0 && selectedVisiblePosts.every((post) => post.status === "SCHEDULED");
+  const sameTimeTargets = new Map<string, { accountName: string; count: number }>();
+  for (const post of selectedVisiblePosts) {
+    const account = targetForPost(post);
+    if (account) {
+      const count = (sameTimeTargets.get(account.id)?.count ?? 0) + 1;
+      sameTimeTargets.set(account.id, { accountName: account.accountName, count });
+    }
+  }
+
+  // REQ-UX-002
+  function handleSelectAll(selected: boolean) {
+    setSelectedPosts(new Set(selected ? sortedPosts.map((post) => post._id) : []));
+  }
+
+  function openDeleteConfirmation(targets: Post[]) {
+    setDeleteError("");
+    setDeleteTargets(targets);
+  }
+
+  async function confirmDelete() {
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      if (deleteTargets.length === 1) {
+        await deletePost(deleteTargets[0]._id);
+      } else {
+        await bulkDelete(deleteTargets.map((post) => post._id));
+      }
+      setActionNotice(`Deleted ${deleteTargets.length} ${deleteTargets.length === 1 ? "post" : "posts"}.`);
+      setDeleteTargets([]);
+      setSelectedPosts(new Set());
+      await fetchPosts(selectedStatus || undefined, page, undefined, selectedAccountId || undefined);
+    } catch (error: unknown) {
+      setDeleteError(getApiErrorMessage(error, "Could not delete the selected posts."));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  async function scheduleAtSameTime(config: ScheduleConfig) {
+    const results = await Promise.allSettled(selectedVisiblePosts.map(async (post) => {
+      const account = targetForPost(post);
+      if (!account) throw new Error("Choose an active account for each post.");
+      return schedulePost(post._id, config, [account.id]);
+    }));
+    const failed = results.flatMap((result, index) => result.status === "rejected"
+      ? [selectedVisiblePosts[index]._id]
+      : []);
+    const succeeded = results.length - failed.length;
+    setShowSameTimeModal(false);
+    setSelectedPosts(new Set(failed));
+    setActionNotice(`${succeeded} scheduled. ${failed.length} failed.${failed.length ? " Unsuccessful posts remain selected." : ""}`);
+    await fetchPosts(selectedStatus || undefined, page, undefined, selectedAccountId || undefined);
+  }
 
   const handleBulkCancel = useCallback(
     async (ids: string[]) => {
@@ -331,155 +312,85 @@ export const PostsList: React.FC = () => {
     [fetchPosts, selectedStatus, page, selectedAccountId],
   );
 
-  const handleBulkEditStatus = useCallback(() => {
-    if (selectedPosts.size === 0) {
-      alert("No posts selected");
-      return;
+  async function handleBulkScheduleWithRandomDistribution(
+    startTime: string,
+    endTime: string,
+    options: { randomizeOrder: boolean; accountIds?: string[] },
+  ) {
+    try {
+      const result = await postsApi.bulkSchedule(Array.from(selectedVisibleIds), startTime, endTime, options);
+      setActionNotice(`Scheduled ${result.count} ${result.count === 1 ? "post" : "posts"}.`);
+      setSelectedPosts(new Set());
+      setShowBulkSchedulerModal(false);
+      await fetchPosts(selectedStatus || undefined, page, undefined, selectedAccountId || undefined);
+    } catch (error: unknown) {
+      throw new Error(getApiErrorMessage(error, "Could not schedule the selected posts."), { cause: error });
     }
-    setShowBulkStatusModal(true);
-  }, [selectedPosts]);
+  }
 
-  const handleBulkStatusSubmit = useCallback(
-    async (newStatus: PostStatusType) => {
-      if (selectedPosts.size === 0) return;
-
-      try {
-        const result = await postsApi.bulkUpdateStatus(
-          Array.from(selectedPosts),
-          newStatus,
-        );
-        alert(
-          `Successfully updated status for ${result.modifiedCount} post(s)`,
-        );
-        setSelectedPosts(new Set());
-        setShowBulkStatusModal(false);
-        await fetchPosts(
-          selectedStatus || undefined,
-          page,
-          undefined,
-          selectedAccountId || undefined,
-        );
-      } catch (error) {
-        console.error("Failed to update status:", error);
-        alert("Failed to update status. Please try again.");
-      }
-    },
-    [selectedPosts, fetchPosts, selectedStatus, page, selectedAccountId],
-  );
-
-  // Handler for new bulk schedule with random distribution
-  const handleBulkScheduleWithRandomDistribution = useCallback(
-    async (
-      startTime: string,
-      endTime: string,
-      options: { randomizeOrder: boolean; accountId?: string },
-    ) => {
-      if (selectedPosts.size === 0) {
-        alert("No posts selected");
-        return;
-      }
-
-      try {
-        const response = await postsApi.bulkSchedule(
-          Array.from(selectedPosts),
-          startTime,
-          endTime,
-          options,
-        );
-
-        console.log(" Bulk schedule response:", response);
-        alert(`Successfully scheduled ${response.count} posts!`);
-
-        setSelectedPosts(new Set());
-        setShowBulkSchedulerModal(false);
-        await fetchPosts(
-          selectedStatus || undefined,
-          page,
-          undefined,
-          selectedAccountId || undefined,
-        );
-      } catch (error) {
-        console.error("Failed to bulk schedule posts:", error);
-        const errorMsg =
-          error instanceof Error ? error.message : "Failed to schedule posts";
-        alert(`Error: ${errorMsg}`);
-      }
-    },
-    [selectedPosts, fetchPosts, selectedStatus, page, selectedAccountId],
-  );
-
-  // Handlers - Single Post Actions
-  const handleDeletePost = useCallback(
-    async (id: string) => {
-      if (!confirm("Are you sure you want to delete this post?")) return;
-
-      try {
-        await deletePost(id);
-        await fetchPosts(
-          selectedStatus || undefined,
-          page,
-          undefined,
-          selectedAccountId || undefined,
-        );
-      } catch (error) {
-        console.error("Failed to delete post:", error);
-        alert("Failed to delete post. Please try again.");
-      }
-    },
-    [deletePost, fetchPosts, selectedStatus, page, selectedAccountId],
-  );
+  function handleDeletePost(id: string) {
+    const post = sortedPosts.find((candidate) => candidate._id === id);
+    if (post) openDeleteConfirmation([post]);
+  }
 
   const handlePublish = useCallback(
     async (postId: string) => {
       const post = posts.find((p) => p._id === postId);
       if (!post) return;
 
-      if (!selectedAccountId) {
-        alert("Please select an account to publish to");
+      const target = targetForPost(post);
+      if (!target) {
+        setActionNotice("Assign an active Threads account to the draft before publishing.");
         return;
       }
 
-      if (!confirm("Publish this post to Threads now?")) return;
+      if (!confirm(`Publish “${post.content.slice(0, 80)}” to ${target.accountName} now?`)) return;
 
       try {
-        await publish(postId, post, selectedAccountId);
+        await publish(postId, post, target.id);
 
-        // Wait a bit for the backend to process, then poll for updated status
-        let attempts = 0;
-        const maxAttempts = 15; // 15 attempts = ~7.5 seconds max wait
-
-        while (attempts < maxAttempts) {
-          await new Promise((resolve) => setTimeout(resolve, 500)); // Wait 500ms
-
-          const result = await postsApi.getPost(postId);
-          if (result.status === "PUBLISHED" || result.status === "FAILED") {
-            // Post is done processing, refresh the list
-            await fetchPosts(
-              selectedStatus || undefined,
-              page,
-              undefined,
-              selectedAccountId || undefined,
-            );
-            return;
-          }
-
-          attempts++;
-        }
-
-        // Timeout - just refresh anyway
-        await fetchPosts(
-          selectedStatus || undefined,
-          page,
-          undefined,
-          selectedAccountId || undefined,
-        );
+        setActionNotice(`Queued for ${target.accountName}. Follow progress in Posts.`);
+        await fetchPosts(selectedStatus || undefined, page, undefined, selectedAccountId || undefined, true);
       } catch (error) {
-        console.error("Failed to publish:", error);
-        alert("Failed to publish post. Please try again.");
+        setActionNotice(getApiErrorMessage(error, "Could not queue the post."));
       }
     },
-    [posts, publish, fetchPosts, selectedStatus, page, selectedAccountId],
+    [posts, publish, fetchPosts, selectedStatus, page, selectedAccountId, targetForPost],
   );
+
+  const hasPendingPublications = posts.some((post) =>
+    post.status === PostStatus.PUBLISHING ||
+    (post.status === PostStatus.SCHEDULED && Boolean(post.publishingExecutionId)) ||
+    (post.threadsPostId && (post.commentStatus === "PENDING" || post.commentStatus === "POSTING")),
+  );
+
+  useEffect(() => {
+    if (!hasPendingPublications || loading) return;
+    const timer = setInterval(() => {
+      void fetchPosts(selectedStatus || undefined, page, undefined, selectedAccountId || undefined, true);
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [hasPendingPublications, loading, fetchPosts, selectedStatus, page, selectedAccountId]);
+
+  async function retryPublication(postId: string) {
+    try {
+      await postsApi.retryPost(postId);
+      setActionNotice("Publishing retry requested.");
+      await fetchPosts(selectedStatus || undefined, page, undefined, selectedAccountId || undefined, true);
+    } catch (error: unknown) {
+      setActionNotice(getApiErrorMessage(error, "Could not retry the post."));
+    }
+  }
+
+  async function retryComment(postId: string) {
+    try {
+      await postsApi.retryComment(postId);
+      setActionNotice("Comment retry queued.");
+      await fetchPosts(selectedStatus || undefined, page, undefined, selectedAccountId || undefined, true);
+    } catch (error: unknown) {
+      setActionNotice(getApiErrorMessage(error, "Could not retry the comment."));
+    }
+  }
 
   const handleFixStuck = useCallback(
     async (postId: string) => {
@@ -514,82 +425,27 @@ export const PostsList: React.FC = () => {
     [fetchPosts, selectedStatus, page, selectedAccountId],
   );
 
-  const handleSchedule = useCallback(
-    (postId: string) => setScheduleTarget({ postId, accountId: selectedAccountId }),
-    [selectedAccountId],
-  );
+  function handleSchedule(postId: string) {
+    setScheduleTarget(posts.find((post) => post._id === postId) ?? null);
+  }
 
-  const handleSchedulerSubmit = useCallback(
-    async (config: ScheduleConfig) => {
-      if (!schedulingPostId) return;
+  // REQ-UX-001
+  async function handleSchedulerSubmit(config: ScheduleConfig, accountIds: string[]) {
+    if (!scheduleTarget) return;
 
-      const currentAccountId = selectedAccountId;
-
-      try {
-        console.log("PostsList: Schedule submitted");
-        console.log(`   Post ID: ${schedulingPostId}`);
-        console.log(`   Config:`, config);
-        console.log(`   Account ID: ${currentAccountId || "ALL ACCOUNTS"}`);
-
-        // ✅ NEW: Multi-account scheduling support
-        if (!currentAccountId && credentials.length > 1) {
-          // No account selected = schedule to ALL accounts
-          console.log(`Scheduling to ALL ${credentials.length} accounts`);
-
-          const accountIds = credentials.map((c) => c.id);
-          const result = await postsApi.scheduleToMultipleAccounts(
-            schedulingPostId,
-            {
-              pattern: config.pattern,
-              scheduledAt: config.scheduledAt,
-              daysOfWeek: config.daysOfWeek,
-              dayOfMonth: config.dayOfMonth,
-              endDate: config.endDate,
-              time: config.time,
-            },
-            accountIds,
-          );
-
-          console.log(
-            `Multi-account schedule success: ${result.posts.length} posts created`,
-          );
-          alert(
-            `✅ Scheduled ${result.posts.length} posts to ${accountIds.length} accounts!`,
-          );
-        } else {
-          // Single account scheduling (existing behavior)
-          if (!currentAccountId) {
-            alert("Please select an account to schedule for");
-            return;
-          }
-
-          await schedulePost(schedulingPostId, config, [currentAccountId]);
-          console.log("PostsList: Schedule API success");
-        }
-
-        await fetchPosts(
-          selectedStatus || undefined,
-          page,
-          undefined,
-          selectedAccountId || undefined,
-        );
-        setScheduleTarget((target) => (target === scheduleTarget ? null : target));
-      } catch (error) {
-        console.error("PostsList: Failed to schedule:", error);
-        alert("Failed to schedule post. Please try again.");
+    try {
+      if (accountIds.length === 1) {
+        await schedulePost(scheduleTarget._id, config, accountIds);
+      } else {
+        await postsApi.scheduleToMultipleAccounts(scheduleTarget._id, config, accountIds);
       }
-    },
-    [
-      schedulingPostId,
-      scheduleTarget,
-      schedulePost,
-      fetchPosts,
-      selectedStatus,
-      page,
-      selectedAccountId,
-      credentials,
-    ],
-  );
+      setScheduleTarget(null);
+      setActionNotice(accountIds.length === 1 ? "Post scheduled." : `Scheduled to ${accountIds.length} accounts.`);
+      await fetchPosts(selectedStatus || undefined, page, undefined, selectedAccountId || undefined);
+    } catch (error: unknown) {
+      throw new Error(getApiErrorMessage(error, "Could not schedule the post."), { cause: error });
+    }
+  }
 
   const handleCancel = useCallback(
     async (postId: string) => {
@@ -627,20 +483,18 @@ export const PostsList: React.FC = () => {
       status: PostStatus.DRAFT,
       postType: PostType.TEXT,
       imageUrls: [],
-      threadsAccountId: selectedAccountId || undefined,
+      threadsAccountId: activeAccounts.find((account) => account.id === selectedAccountId)?.id ??
+        activeAccounts.find((account) => account.isDefault)?.id,
     });
     setShowEditModal(true);
-  }, [selectedAccountId]);
+  }, [activeAccounts, selectedAccountId]);
 
   const handleSavePost = useCallback(
     async (updatedPost: Partial<Post>) => {
       if (!editingPost) return;
 
       if (editingPost._id.startsWith("new-")) {
-        await createPost({
-          ...updatedPost,
-          postType: editingPost.postType,
-        });
+        await createPost(updatedPost);
       } else {
         // Existing post - update
         await updatePost(editingPost._id, updatedPost);
@@ -674,6 +528,7 @@ export const PostsList: React.FC = () => {
   // Handlers - Pagination
   const handlePageChange = useCallback(
     (newPage: number) => {
+      setSelectedPosts(new Set());
       fetchPosts(
         selectedStatus || undefined,
         newPage,
@@ -686,6 +541,7 @@ export const PostsList: React.FC = () => {
 
   const handlePageSizeChange = useCallback(
     (newSize: number) => {
+      setSelectedPosts(new Set());
       setPageSize(newSize);
       setLimit(newSize);
       fetchPosts(
@@ -753,113 +609,35 @@ export const PostsList: React.FC = () => {
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <CardTitle>Posts</CardTitle>
-            <CardDescription>
-              Manage your Threads posts ({total} total)
-            </CardDescription>
+            <h1 className="text-2xl font-semibold tracking-tight">Posts</h1>
+            <CardDescription>{total} {total === 1 ? "post" : "posts"}</CardDescription>
           </div>
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              onClick={handleNewPost}
-              disabled={!selectedAccountId || credentials.length === 0}
-              title={
-                !selectedAccountId
-                  ? "Please select a specific account to create a new post"
-                  : credentials.length === 0
-                    ? "No accounts available"
-                    : "Create new post"
-              }
-            >
-              <Plus className="h-4 w-4 mr-2" />
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={handleNewPost} disabled={activeAccounts.length === 0}>
+              <Plus aria-hidden="true" className="mr-1.5 size-4" />
               New Post
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={exportToCSV}
-              disabled={posts.length === 0}
-            >
-              <Download className="h-4 w-4 mr-2" />
+            <Button size="sm" variant="outline" onClick={() => setShowImporter(true)}>
+              <FileUp aria-hidden="true" className="mr-1.5 size-4" />
+              Import Excel
+            </Button>
+            <Button size="sm" variant="outline" onClick={exportToCSV} disabled={!posts.length}>
+              <Download aria-hidden="true" className="mr-1.5 size-4" />
               Export
             </Button>
           </div>
         </div>
-
-        {/* Status Filter Tabs */}
-        <div className="flex gap-2 mt-4 flex-wrap">
-          {STATUS_FILTERS.map((status) => (
-            <Button
-              key={status || "all"}
-              variant={selectedStatus === status ? "default" : "outline"}
-              size="sm"
-              onClick={() => setSelectedStatus(status)}
-            >
-              {status || "All"}
+        <div className="mt-4 flex flex-wrap gap-2" aria-label="Filter by post status">
+          {STATUS_FILTERS.map(({ value, label }) => (
+            <Button key={value} aria-pressed={selectedStatus === value}
+              variant={selectedStatus === value ? "default" : "outline"} size="sm"
+              onClick={() => { setSelectedPosts(new Set()); setSelectedStatus(value); }}>
+              {label}
             </Button>
           ))}
         </div>
-
-        {/* Quick Account Switcher */}
-        {credentials.length > 1 && (
-          <div className="mt-4 pb-4 border-b">
-            <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-thin">
-              {/* All Accounts Button */}
-              <Button
-                variant={!selectedAccountId ? "default" : "outline"}
-                size="sm"
-                className="flex items-center gap-2 whitespace-nowrap"
-                onClick={() => handleAccountChange("")}
-              >
-                <Users className="h-4 w-4" />
-                All
-                {postCountsByAccount["all"] !== undefined && (
-                  <span
-                    className={`ml-1 px-2 py-0.5 rounded-full text-xs ${
-                      !selectedAccountId
-                        ? "bg-white text-blue-600"
-                        : "bg-gray-100 text-gray-600"
-                    }`}
-                  >
-                    {postCountsByAccount["all"]}
-                  </span>
-                )}
-              </Button>
-
-              {/* Individual Account Tabs */}
-              {credentials.map((account) => (
-                <Button
-                  key={account.id}
-                  variant={
-                    selectedAccountId === account.id ? "default" : "outline"
-                  }
-                  size="sm"
-                  className="flex items-center gap-2 whitespace-nowrap"
-                  onClick={() => handleAccountChange(account.id)}
-                >
-                  <UserCircle className="h-4 w-4" />
-                  {account.accountName || account.threadsUserId}
-                  {postCountsByAccount[account.id] !== undefined && (
-                    <span
-                      className={`ml-1 px-2 py-0.5 rounded-full text-xs ${
-                        selectedAccountId === account.id
-                          ? "bg-white text-blue-600"
-                          : "bg-gray-100 text-gray-600"
-                      }`}
-                    >
-                      {postCountsByAccount[account.id]}
-                    </span>
-                  )}
-                  {account.isDefault && (
-                    <Star className="h-3 w-3 fill-yellow-400 text-yellow-400 ml-1" />
-                  )}
-                </Button>
-              ))}
-            </div>
-          </div>
-        )}
 
         {/* Account & Type Filters */}
         <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -872,7 +650,7 @@ export const PostsList: React.FC = () => {
                 handleAccountChange(id === "all-accounts" ? "" : id)
               }
             >
-              <SelectTrigger>
+              <SelectTrigger aria-label="Filter by Threads account">
                 <SelectValue placeholder="Select an account..." />
               </SelectTrigger>
               <SelectContent>
@@ -892,11 +670,12 @@ export const PostsList: React.FC = () => {
             <label className="text-sm font-medium">Post Type</label>
             <Select
               value={postTypeFilter || "all-types"}
-              onValueChange={(type) =>
-                setPostTypeFilter(type === "all-types" ? "" : type)
-              }
+              onValueChange={(type) => {
+                setSelectedPosts(new Set());
+                setPostTypeFilter(type === "all-types" ? "" : type);
+              }}
             >
-              <SelectTrigger>
+              <SelectTrigger aria-label="Filter by post type">
                 <SelectValue placeholder="All Types" />
               </SelectTrigger>
               <SelectContent>
@@ -913,45 +692,54 @@ export const PostsList: React.FC = () => {
       </CardHeader>
 
       <CardContent className="space-y-4">
-        {credentials.length === 0 ? (
-          <div className="text-center py-12">
-            <div className="text-muted-foreground mb-4">
-              <p className="text-lg font-medium">No accounts available</p>
-              <p className="text-sm mt-2">
-                Add a Threads account in the Settings to manage your posts
-              </p>
-            </div>
+        {actionNotice && <p role="status" className="rounded-md border bg-muted/50 p-3 text-sm">{actionNotice}</p>}
+        {loadingAccounts ? (
+          <p role="status" className="py-10 text-center text-sm text-muted-foreground">Loading Threads accounts…</p>
+        ) : accountsError ? (
+          <div role="alert" className="rounded-lg border border-red-200 p-4">
+            <p className="font-medium">Could not load Threads accounts</p>
+            <p className="mb-2 text-sm">{accountsError}</p>
+            <Button variant="outline" onClick={() => void fetchCredentials()}>Try Again</Button>
           </div>
-        ) : loading && page === 0 ? (
-          <div className="text-center py-12 text-muted-foreground">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900 mx-auto mb-4"></div>
-            Loading posts...
+        ) : credentials.length === 0 ? (
+          <div className="space-y-3 py-10 text-center">
+            <h2 className="font-medium">Connect your first Threads account</h2>
+            <p className="text-sm text-muted-foreground">Connect an account to start scheduling posts.</p>
+            <Button onClick={onConnectAccount}>Connect Threads Account</Button>
+          </div>
+        ) : loading ? (
+          <p role="status" className="py-10 text-center text-sm text-muted-foreground">Loading posts…</p>
+        ) : postsError ? (
+          <div role="alert" className="rounded-lg border border-red-200 p-4">
+            <p className="font-medium">Could not load posts</p>
+            <p className="mb-2 text-sm">{postsError}</p>
+            <Button variant="outline" onClick={() => void fetchPosts(selectedStatus || undefined, page, undefined, selectedAccountId || undefined)}>
+              Try Again
+            </Button>
           </div>
         ) : posts.length === 0 ? (
-          <div className="text-center py-12 text-muted-foreground">
-            <p>No posts found</p>
-            {selectedStatus && (
-              <p className="text-sm mt-2">
-                Try changing the filter or create a new post
-              </p>
-            )}
+          <div className="space-y-2 py-10 text-center">
+            <p className="font-medium">No posts found</p>
+            <p className="text-sm text-muted-foreground">{selectedStatus ? "Try a different filter." : "Create a draft or import a workbook."}</p>
           </div>
         ) : (
           <>
             {/* Selection Header */}
             <PostsHeader
-              selectedCount={selectedPosts.size}
-              selectedIds={Array.from(selectedPosts)}
-              onSelectAll={handleSelectAll}
-              onBulkDelete={handleBulkDelete}
-              onBulkSchedule={handleBulkSchedule}
-              onBulkScheduleRandom={() => setShowBulkSchedulerModal(true)}
-              onBulkCancel={handleBulkCancel}
-              onBulkEditStatus={handleBulkEditStatus}
+              selectedCount={selectedVisiblePosts.length}
+              onClear={() => setSelectedPosts(new Set())}
+              onBulkDelete={() => openDeleteConfirmation(selectedVisiblePosts)}
+              onBulkSchedule={selectedDrafts && [...sameTimeTargets.values()].reduce((sum, target) => sum + target.count, 0) === selectedVisiblePosts.length
+                ? () => setShowSameTimeModal(true)
+                : undefined}
+              onBulkScheduleRandom={selectedDrafts ? () => setShowBulkSchedulerModal(true) : undefined}
+              onBulkCancel={selectedScheduled
+                ? () => { if (confirm(`Cancel schedules for ${selectedVisiblePosts.length} selected posts?`)) void handleBulkCancel(Array.from(selectedVisibleIds)); }
+                : undefined}
             />
 
             {/* Sorting Controls */}
-            <div className="flex items-center gap-2 text-sm">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-muted-foreground">Sort by:</span>
               <Button
                 variant={sortBy === "createdAt" ? "default" : "outline"}
@@ -997,10 +785,13 @@ export const PostsList: React.FC = () => {
             {/* Posts Table */}
             <PostsTable
               posts={sortedPosts}
-              selectedIds={selectedPosts}
+              selectedIds={selectedVisibleIds}
+              onSelectAll={handleSelectAll}
               onSelectPost={handleSelectPost}
               onEditPost={handleEditPost}
               onPublish={handlePublish}
+              onRetryPublish={retryPublication}
+              onRetryComment={retryComment}
               onSchedule={handleSchedule}
               onCancel={handleCancel}
               onDelete={handleDeletePost}
@@ -1025,20 +816,13 @@ export const PostsList: React.FC = () => {
           </>
         )}
 
-        {/* Links Modal - Legacy, can be removed if not used */}
-        {showLinksModal && linksModalPost && (
-          <LinksModal
-            post={linksModalPost}
-            onClose={() => {
-              setShowLinksModal(false);
-              setLinksModalPost(null);
-            }}
-            onSave={(links) => {
-              console.log("Save links:", links);
-              setShowLinksModal(false);
-              setLinksModalPost(null);
-            }}
-          />
+        {showImporter && (
+          <ExcelImporter onClose={() => setShowImporter(false)}
+            onImportComplete={async () => {
+              handleAccountChange("");
+              setSelectedStatus(PostStatus.DRAFT);
+              await fetchPosts(PostStatus.DRAFT);
+            }} />
         )}
 
         {/* Edit Post Modal */}
@@ -1051,70 +835,53 @@ export const PostsList: React.FC = () => {
           />
         )}
 
-        {/* Scheduler Modal */}
-        <SchedulerModal
-          isOpen={schedulingPostId !== null}
-          onClose={() => setScheduleTarget(null)}
-          onSchedule={handleSchedulerSubmit}
-          selectedAccount={credentials.find((c) => c.id === selectedAccountId)}
-        />
-
-        {/* Bulk Scheduler Modal */}
-        <BulkSchedulerModal
-          isOpen={showBulkSchedulerModal}
-          onClose={() => setShowBulkSchedulerModal(false)}
-          onSchedule={handleBulkScheduleWithRandomDistribution}
-          postCount={selectedPosts.size}
-        />
-
-        {/* Bulk Status Edit Modal */}
-        {showBulkStatusModal && (
-          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-            <div className="bg-white rounded-lg p-6 max-w-md w-full mx-4">
-              <h3 className="text-lg font-semibold mb-4">
-                Edit Status for {selectedPosts.size} Post(s)
-              </h3>
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-sm font-medium mb-2">
-                    New Status
-                  </label>
-                  <Select
-                    value={bulkStatusValue}
-                    onValueChange={(value) =>
-                      setBulkStatusValue(value as PostStatusType)
-                    }
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {Object.values(PostStatus).map((status) => (
-                        <SelectItem key={status} value={status}>
-                          {status}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="flex gap-2 justify-end">
-                  <Button
-                    variant="outline"
-                    onClick={() => setShowBulkStatusModal(false)}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    onClick={() => handleBulkStatusSubmit(bulkStatusValue)}
-                  >
-                    Update Status
-                  </Button>
-                </div>
-              </div>
+        {scheduleTarget && (
+          <SchedulerModal
+            onClose={() => setScheduleTarget(null)}
+            onSchedule={handleSchedulerSubmit}
+            accounts={activeAccounts}
+            initialAccountId={targetForPost(scheduleTarget)?.id}
+          />
+        )}
+        {showSameTimeModal && (
+          <SchedulerModal
+            onClose={() => setShowSameTimeModal(false)}
+            onSchedule={scheduleAtSameTime}
+            fixedTargets={[...sameTimeTargets.values()]}
+          />
+        )}
+        {showBulkSchedulerModal && (
+          <BulkSchedulerModal
+            onClose={() => setShowBulkSchedulerModal(false)}
+            onSchedule={handleBulkScheduleWithRandomDistribution}
+            posts={selectedVisiblePosts.map((post) => ({
+              id: post._id,
+              content: post.content,
+              accountId: post.threadsAccountId,
+            }))}
+            accounts={activeAccounts}
+          />
+        )}
+        {deleteTargets.length > 0 && (
+          <Modal title={`Delete ${deleteTargets.length} ${deleteTargets.length === 1 ? "post" : "posts"}?`}
+            description="This removes the selected posts from Posts Manager."
+            onClose={() => setDeleteTargets([])} busy={deleting}>
+            <ul className="max-h-56 space-y-2 overflow-y-auto text-sm">
+              {deleteTargets.map((post) => (
+                <li key={post._id} className="rounded border p-2">
+                  <p className="line-clamp-2">{post.content}</p>
+                  <p className="text-muted-foreground">{credentials.find((account) => account.id === post.threadsAccountId)?.accountName ?? "Unassigned"}</p>
+                </li>
+              ))}
+            </ul>
+            {deleteError && <p role="alert" className="my-2 text-sm text-red-700">{deleteError}</p>}
+            <div className="mt-4 flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setDeleteTargets([])} disabled={deleting}>Cancel</Button>
+              <Button variant="destructive" onClick={confirmDelete} disabled={deleting}>{deleting ? "Deleting…" : "Delete Posts"}</Button>
             </div>
-          </div>
+          </Modal>
         )}
       </CardContent>
     </Card>
   );
-};
+}

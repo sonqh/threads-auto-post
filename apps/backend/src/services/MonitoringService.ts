@@ -1,5 +1,6 @@
 import { postQueue } from "../queue/postQueue.js";
 import { Post, PostStatus, type IPost } from "../models/Post.js";
+import { PublishingExecution } from "../models/PublishingExecution.js";
 
 export interface JobStats {
   totalJobs: number;
@@ -27,6 +28,24 @@ export interface JobDetails {
 }
 
 export class MonitoringService {
+  // REQ-PUB-001, REQ-UX-003
+  async getPublishingAttention(now = new Date()) {
+    const cutoff = new Date(now.getTime() - 60_000);
+    const [delayed, needsReview] = await Promise.all([
+      PublishingExecution.aggregate<{ count: number }>([
+        { $match: {
+          state: "QUEUED", queuedAt: null, updatedAt: { $lte: cutoff },
+          $or: [{ occurrenceAt: null }, { occurrenceAt: { $lte: cutoff } }],
+        } },
+        { $lookup: { from: Post.collection.name, localField: "postId", foreignField: "_id", as: "posts" } },
+        { $match: { $expr: { $in: ["$_id", "$posts.publishingExecutionId"] } } },
+        { $count: "count" },
+      ]),
+      Post.countDocuments({ $or: [{ publishingNeedsReview: true }, { commentNeedsReview: true }] }),
+    ]);
+    return { delayedEnqueue: delayed[0]?.count ?? 0, needsReview };
+  }
+
   /**
    * Get overall queue statistics
    */

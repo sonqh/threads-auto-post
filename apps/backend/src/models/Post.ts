@@ -39,6 +39,7 @@ export interface ScheduleConfig {
   daysOfWeek?: number[]; // For WEEKLY: 0=Sunday, 1=Monday, etc.
   dayOfMonth?: number; // For MONTHLY: 1-31
   time?: string; // HH:mm format (defaults to 09:00)
+  timeZone?: string;
 }
 
 export interface IPost extends Document {
@@ -68,6 +69,11 @@ export interface IPost extends Document {
 
   // Job tracking
   jobId?: string;
+  publishingExecutionId?: string;
+  publishingDispatchId?: string;
+  publishingDispatchAttempt?: number;
+  publishingNeedsReview?: boolean;
+  latestPublishedExecutionId?: string;
   publishingProgress?: {
     status: "pending" | "publishing" | "published" | "failed" | "ready_to_retry";
     startedAt?: Date;
@@ -90,6 +96,7 @@ export interface IPost extends Document {
   // Comment tracking (separate from post status)
   commentStatus: CommentStatus;
   commentError?: string;
+  commentNeedsReview?: boolean;
   commentRetryCount?: number;
   threadsCommentId?: string; // Stored after successful comment
 
@@ -158,9 +165,15 @@ const PostSchema = new Schema<IPost>(
       daysOfWeek: [Number],
       dayOfMonth: Number,
       time: { type: String, default: "09:00" },
+      timeZone: String,
     },
     publishedAt: { type: Date },
     jobId: { type: String },
+    publishingExecutionId: String,
+    publishingDispatchId: String,
+    publishingDispatchAttempt: Number,
+    publishingNeedsReview: Boolean,
+    latestPublishedExecutionId: String,
     publishingProgress: {
       status: {
         type: String,
@@ -186,6 +199,7 @@ const PostSchema = new Schema<IPost>(
       default: CommentStatus.NONE,
     },
     commentError: { type: String },
+    commentNeedsReview: Boolean,
     commentRetryCount: { type: Number, default: 0 },
     threadsCommentId: { type: String },
     error: { type: String },

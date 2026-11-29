@@ -179,9 +179,10 @@ describe("EventDrivenScheduler Integration Tests", () => {
 
       await scheduler.processDuePosts();
 
-      // Post should be moved to PUBLISHING status
+      // The worker claims the accepted occurrence before it starts publishing.
       const updated = await Post.findById(post._id);
-      expect(updated?.status).toBe(PostStatus.PUBLISHING);
+      expect(updated?.status).toBe(PostStatus.SCHEDULED);
+      expect(updated?.publishingExecutionId).toBeDefined();
     });
 
     it("should not process posts that are not due", async () => {
@@ -229,8 +230,8 @@ describe("EventDrivenScheduler Integration Tests", () => {
       const updated2 = await Post.findById(post2._id);
       const updated3 = await Post.findById(post3._id);
 
-      expect(updated1?.status).toBe(PostStatus.PUBLISHING);
-      expect(updated2?.status).toBe(PostStatus.PUBLISHING);
+      expect(updated1?.publishingExecutionId).toBeDefined();
+      expect(updated2?.publishingExecutionId).toBeDefined();
       expect(updated3?.status).toBe(PostStatus.SCHEDULED); // Not due yet
     });
 
@@ -248,18 +249,14 @@ describe("EventDrivenScheduler Integration Tests", () => {
       const job1 = await Post.findById(post._id);
       const jobId1 = job1?.jobId;
 
-      // Reset to SCHEDULED to simulate re-processing
-      await Post.updateOne({ _id: post._id }, { status: PostStatus.SCHEDULED });
-
       // Second processing should use same job ID
       await scheduler.processDuePosts();
 
       const job2 = await Post.findById(post._id);
       const jobId2 = job2?.jobId;
 
-      // Should be same or similar (based on your idempotency logic)
       expect(jobId1).toBeDefined();
-      expect(jobId2).toBeDefined();
+      expect(jobId2).toBe(jobId1);
     });
   });
 

@@ -1,11 +1,7 @@
 import {
   Post,
   PostStatus,
-  SchedulePattern,
-  CommentStatus,
-  generateContentHash,
 } from "../models/Post.js";
-import { postQueue } from "../queue/postQueue.js";
 import {
   schedulerQueue,
   getNextExecutionAt,
@@ -17,7 +13,7 @@ import {
   cleanupStaleJobs,
   validateSchedulerState,
 } from "../queue/schedulerQueue.js";
-import { idempotencyService } from "./IdempotencyService.js";
+import { publishingService } from "./PublishingService.js";
 import { log } from "../config/logger.js";
 
 const SCHEDULER_JOB_NAME = "check-due-posts";
@@ -115,7 +111,8 @@ export class EventDrivenScheduler {
       // Only query posts with SCHEDULED status to avoid re-processing posts
       // that are already in PUBLISHING or PUBLISHED state
       const duePosts = await Post.find({
-        status: PostStatus.SCHEDULED, // ✅ Explicitly filter for SCHEDULED only
+        status: PostStatus.SCHEDULED,
+        publishingExecutionId: null,
         scheduledAt: {
           $lte: windowEnd, // Posts scheduled up to windowEnd (now + 5s)
         },
@@ -128,7 +125,9 @@ export class EventDrivenScheduler {
 
         for (const post of duePosts) {
           try {
-            await this.processPost(post);
+            if (post.scheduledAt) {
+              await publishingService.accept(post, { occurrenceAt: post.scheduledAt, backoffMs: 5000 });
+            }
           } catch (postError) {
             // 🐛 BUG FIX #6: Don't let one post failure stop others
             log.error(`Failed to process post ${post._id}:`, {
@@ -162,216 +161,6 @@ export class EventDrivenScheduler {
   }
 
   /**
-   * Process a single scheduled post
-   */
-  private async processPost(post: any): Promise<void> {
-    try {
-      const isRecurring =
-        post.scheduleConfig?.pattern &&
-        ["WEEKLY", "MONTHLY", "DATE_RANGE"].includes(
-          post.scheduleConfig.pattern
-        );
-
-      const postPreview = post.content.substring(0, 40).replace(/\n/g, " ");
-      log.info(`${post._id}: "${postPreview}..."`);
-
-      if (isRecurring) {
-        // For recurring posts, publish and reschedule
-        await this.handleRecurringPost(post);
-      } else {
-        // For one-time posts, publish once
-        await this.handleOneTimePost(post);
-      }
-    } catch (error) {
-      log.error(`Failed to process post ${post._id}:`, {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
-
-  /**
-   * Handle one-time scheduled post
-   */
-  private async handleOneTimePost(post: any): Promise<void> {
-    // Generate idempotency key
-    const idempotencyKey = idempotencyService.generateIdempotencyKey(
-      post._id.toString(),
-      post.scheduledAt
-    );
-
-    // // Check if already processed (skip if idempotency is enabled)
-    // if (idempotencyKey && post.idempotencyKey === idempotencyKey) {
-    //   log.info(
-    //     `  ⏭️  Post already queued for publishing. Skipping duplicate job creation.`
-    //   );
-    //   return;
-    // }
-
-    // Generate content hash for duplicate detection
-    post.contentHash = generateContentHash(
-      post.content,
-      post.imageUrls,
-      post.videoUrl
-    );
-
-    // Initialize comment status
-    if (post.comment?.trim()) {
-      post.commentStatus = CommentStatus.PENDING;
-    } else {
-      post.commentStatus = CommentStatus.NONE;
-    }
-
-    // Create job ID
-    const jobId = `scheduled-${post._id}-${
-      post.scheduledAt?.getTime() || Date.now()
-    }`;
-
-    try {
-      // Add to publishing queue - IMPORTANT: Include accountId in job data
-      await postQueue.add(
-        "publish-post",
-        {
-          postId: post._id,
-          accountId: post.threadsAccountId?.toString(), // Pass account ID to worker
-        },
-        {
-          jobId,
-          attempts: 3,
-          backoff: {
-            type: "exponential",
-            delay: 5000,
-          },
-          removeOnComplete: { age: 86400 },
-          removeOnFail: { age: 604800 },
-        }
-      );
-
-      // Update post status
-      post.jobId = jobId;
-      if (idempotencyKey) {
-        post.idempotencyKey = idempotencyKey;
-      }
-      post.status = PostStatus.PUBLISHING;
-      post.publishingProgress = {
-        status: "publishing",
-        startedAt: new Date(),
-        currentStep: "Queued for publishing...",
-      };
-      await post.save();
-
-      log.success(
-        `  Queued (${jobId}) for account: ${
-          post.threadsAccountId || "default"
-        }`
-      );
-    } catch (queueError: any) {
-      if (queueError.message?.includes("already exists")) {
-        log.info(`  Job already exists in queue`);
-      } else {
-        throw queueError;
-      }
-    }
-  }
-
-  /**
-   * Handle recurring scheduled post
-   * 🐛 BUG FIX #3: Keep post as SCHEDULED instead of PUBLISHING
-   * This allows the next occurrence to be found by the scheduler
-   */
-  private async handleRecurringPost(post: any): Promise<void> {
-    const nextRunTime = this.getNextScheduleTime(post.scheduleConfig);
-    const now = new Date();
-
-    if (nextRunTime > now) {
-      log.info(`  Not due yet, next: ${nextRunTime.toISOString()}`);
-      return;
-    }
-
-    // Time to publish
-    const jobId = `scheduled-${post._id}-${Date.now()}`;
-
-    try {
-      // IMPORTANT: Include accountId in job data for recurring posts too
-      await postQueue.add(
-        "publish-post",
-        {
-          postId: post._id,
-          accountId: post.threadsAccountId?.toString(),
-        },
-        { jobId }
-      );
-
-      // 🐛 BUG FIX #3: Keep status as SCHEDULED for recurring posts
-      // The worker will update to PUBLISHING -> PUBLISHED during execution
-      // But we need to keep the post in SCHEDULED state with updated scheduledAt
-      // so the next occurrence can be found by the scheduler
-      post.jobId = jobId;
-      post.scheduledAt = nextRunTime; // Update to next occurrence time
-      // ✅ Keep status as SCHEDULED, don't change to PUBLISHING
-      // post.status = PostStatus.PUBLISHING; // ❌ OLD BUGGY CODE
-      await post.save();
-
-      log.success(
-        `  Queued (recurring) for account: ${
-          post.threadsAccountId || "default"
-        }, next: ${nextRunTime.toISOString()}`
-      );
-    } catch (queueError: any) {
-      if (queueError.message?.includes("already exists")) {
-        log.info(`  Job already exists`);
-      } else {
-        throw queueError;
-      }
-    }
-  }
-
-  /**
-   * Calculate next run time for recurring posts
-   */
-  private getNextScheduleTime(config: any): Date {
-    const now = new Date();
-    const nextRun = new Date(config.scheduledAt);
-    const [hours, minutes] = (config.time || "09:00").split(":").map(Number);
-
-    switch (config.pattern) {
-      case SchedulePattern.ONCE:
-        return config.scheduledAt;
-
-      case SchedulePattern.WEEKLY: {
-        const daysOfWeek = config.daysOfWeek || [1];
-        nextRun.setDate(nextRun.getDate() + 1);
-        while (!daysOfWeek.includes(nextRun.getDay())) {
-          nextRun.setDate(nextRun.getDate() + 1);
-        }
-        nextRun.setHours(hours, minutes, 0, 0);
-        return nextRun;
-      }
-
-      case SchedulePattern.MONTHLY: {
-        const dayOfMonth = config.dayOfMonth || 1;
-        nextRun.setMonth(nextRun.getMonth() + 1);
-        nextRun.setDate(dayOfMonth);
-        nextRun.setHours(hours, minutes, 0, 0);
-        return nextRun;
-      }
-
-      case SchedulePattern.DATE_RANGE: {
-        const endDate = config.endDate ? new Date(config.endDate) : null;
-        nextRun.setDate(nextRun.getDate() + 1);
-        nextRun.setHours(hours, minutes, 0, 0);
-
-        if (endDate && nextRun > endDate) {
-          return endDate;
-        }
-        return nextRun;
-      }
-
-      default:
-        return config.scheduledAt;
-    }
-  }
-
-  /**
    * Schedule the next scheduler check based on earliest due post
    * 🐛 BUG FIX #9: Add retry logic for better self-healing
    */
@@ -384,6 +173,8 @@ export class EventDrivenScheduler {
         // Find the earliest scheduled post
         const earliestPost = await Post.findOne({
           status: PostStatus.SCHEDULED,
+          publishingExecutionId: null,
+          scheduledAt: { $ne: null },
         }).sort({ scheduledAt: 1 });
 
         if (!earliestPost?.scheduledAt) {
@@ -437,6 +228,8 @@ export class EventDrivenScheduler {
           if (existingJob) {
             // 🐛 BUG FIX #8: Check job state before removing
             const state = await existingJob.getState();
+            if (existingJobId === `scheduler-check-${checkTimestamp}` &&
+                (state === "delayed" || state === "waiting" || state === "active")) return;
             
             // Only remove if job is not locked (active)
             if (state === "active" || state === "waiting-children") {
@@ -558,6 +351,8 @@ export class EventDrivenScheduler {
       const currentNextExec = await getNextExecutionAt();
       const earliestPost = await Post.findOne({
         status: PostStatus.SCHEDULED,
+        publishingExecutionId: null,
+        scheduledAt: { $ne: null },
       }).sort({ scheduledAt: 1 });
 
       if (
@@ -586,55 +381,7 @@ export class EventDrivenScheduler {
     }
   }
 
-  /**
-   * Process failed comments (can run periodically or be event-triggered)
-   */
-  async processFailedComments(): Promise<void> {
-    try {
-      const maxRetries = parseInt(process.env.COMMENT_MAX_RETRIES || "3", 10);
 
-      const postsWithFailedComments = await Post.find({
-        status: PostStatus.PUBLISHED,
-        threadsPostId: { $exists: true, $ne: null },
-        commentStatus: CommentStatus.FAILED,
-        comment: { $exists: true, $ne: "" },
-        commentRetryCount: { $lt: maxRetries },
-      }).limit(5);
-
-      if (postsWithFailedComments.length === 0) {
-        return;
-      }
-
-      log.info(`Retrying ${postsWithFailedComments.length} failed comments`);
-
-      for (const post of postsWithFailedComments) {
-        try {
-          const jobId = `comment-retry-${post._id}-${Date.now()}`;
-          await postQueue.add(
-            "publish-post",
-            {
-              postId: post._id,
-              commentOnlyRetry: true,
-            },
-            {
-              jobId,
-              attempts: 1,
-            }
-          );
-
-          log.info(`Queued comment retry for ${post._id}`);
-        } catch (error) {
-          log.error(`Failed to queue comment retry for ${post._id}:`, {
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
-      }
-    } catch (error) {
-      log.error("Error in processFailedComments:", {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
 }
 
 export const eventDrivenScheduler = new EventDrivenScheduler();

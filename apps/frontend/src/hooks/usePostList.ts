@@ -1,10 +1,11 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import type { Post, PostStatusType } from "../types";
-import { postsApi } from "../lib/api";
+import { getApiErrorMessage, postsApi } from "../lib/api";
 
 export const usePostList = (initialStatus?: PostStatusType) => {
   const [posts, setPosts] = useState<Post[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const latestRequest = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
@@ -15,9 +16,11 @@ export const usePostList = (initialStatus?: PostStatusType) => {
       status?: PostStatusType | string,
       pageNum = 0,
       pageLimit?: number,
-      accountId?: string
+      accountId?: string,
+      quiet = false,
     ) => {
-      setLoading(true);
+      const request = ++latestRequest.current;
+      if (!quiet) setLoading(true);
       setError(null);
       try {
         const finalLimit = pageLimit ?? limit;
@@ -27,14 +30,14 @@ export const usePostList = (initialStatus?: PostStatusType) => {
           skip: pageNum * finalLimit,
           accountId,
         });
-        console.log("result == ", result);
+        if (request !== latestRequest.current) return;
         setPosts(result.posts);
         setTotal(result.total);
         setPage(pageNum);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to fetch posts");
+        if (request === latestRequest.current) setError(getApiErrorMessage(err, "Could not load posts."));
       } finally {
-        setLoading(false);
+        if (request === latestRequest.current) setLoading(false);
       }
     },
     [limit]
