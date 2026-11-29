@@ -24,6 +24,7 @@ export interface ScheduleConfig {
   dayOfMonth?: number;
   endDate?: string;
   time?: string;
+  timeZone?: string;
 }
 
 export interface Post {

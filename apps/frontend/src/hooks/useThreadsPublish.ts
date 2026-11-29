@@ -1,6 +1,6 @@
 import { useState, useCallback } from "react";
 import { postsApi } from "../lib/api";
-import type { Post } from "../types";
+import type { Post, ScheduleConfig } from "../types";
 
 export const useThreadsPublish = () => {
   const [publishing, setPublishing] = useState<Record<string, boolean>>({});
@@ -47,14 +47,7 @@ export const useThreadsPublish = () => {
   const schedulePost = useCallback(
     async (
       postId: string,
-      config: {
-        pattern: "ONCE" | "WEEKLY" | "MONTHLY" | "DATE_RANGE";
-        scheduledAt: string;
-        daysOfWeek?: number[];
-        dayOfMonth?: number;
-        endDate?: string;
-        time?: string;
-      },
+      config: ScheduleConfig,
       accountIds?: string[]
     ) => {
       try {

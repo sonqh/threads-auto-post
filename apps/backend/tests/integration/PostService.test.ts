@@ -10,6 +10,8 @@ import {
 } from "../../src/models/Post.js";
 import { postQueue } from "../../src/queue/postQueue.js";
 import { getNextExecutionAt } from "../../src/queue/schedulerQueue.js";
+import express from "express";
+import postsRouter from "../../src/routes/posts.js";
 
 describe("PostService Integration Tests", () => {
   const postService = new PostService();
@@ -120,6 +122,64 @@ describe("PostService Integration Tests", () => {
       expect(scheduled.scheduleConfig).toBeDefined();
       expect(scheduled.scheduleConfig!.pattern).toBe(SchedulePattern.MONTHLY);
       expect(scheduled.scheduleConfig!.dayOfMonth).toBe(15);
+    });
+  });
+
+  // Covers: REQ-UX-001, REQ-UX-002
+  describe("operator scheduling", () => {
+    it("uses the same round-robin account assignment after randomizing posting order", async () => {
+      const accounts = await Promise.all(["schedule-a", "schedule-b"].map((name) =>
+        testSetup.createMockCredential({
+          accountName: name,
+          threadsUserId: name,
+          clientId: "test-client",
+          clientSecret: "test-secret",
+          redirectUri: "http://localhost/callback",
+        }),
+      ));
+      const drafts = await Promise.all(["One", "Two", "Three"].map((content) =>
+        testSetup.createMockPost({ content }),
+      ));
+      const ids = drafts.map((draft) => String(draft._id));
+      const accountIds = accounts.map((account) => String(account._id));
+      const start = new Date(Date.now() + 60_000);
+      const end = new Date(start.getTime() + 60 * 60_000);
+
+      await postService.bulkScheduleWithRandomDistribution(ids, start, end, {
+        accountIds,
+        randomizeOrder: true,
+        seed: 7,
+      });
+
+      const savedPosts = await Promise.all(ids.map((id) => postService.getPost(id)));
+      expect(savedPosts.map((post) => String(post.threadsAccountId))).toEqual([
+        accountIds[0], accountIds[1], accountIds[0],
+      ]);
+    });
+
+    it("rejects direct publication status changes", async () => {
+      const draft = await testSetup.createMockPost();
+      const app = express();
+      app.use(express.json());
+      app.use(postsRouter);
+      const server = app.listen(0, "127.0.0.1");
+      try {
+        await new Promise<void>((resolve, reject) => {
+          server.once("listening", resolve);
+          server.once("error", reject);
+        });
+        const address = server.address();
+        if (!address || typeof address === "string") throw new Error("Test HTTP server has no port");
+        const result = await fetch(`http://127.0.0.1:${address.port}/bulk-update-status`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ postIds: [draft._id], newStatus: "PUBLISHED" }),
+        });
+        expect(result.status).toBe(409);
+        expect((await Post.findById(draft._id))?.status).toBe(PostStatus.DRAFT);
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
     });
   });
 

@@ -39,6 +39,7 @@ export interface ScheduleConfig {
   daysOfWeek?: number[]; // For WEEKLY: 0=Sunday, 1=Monday, etc.
   dayOfMonth?: number; // For MONTHLY: 1-31
   time?: string; // HH:mm format (defaults to 09:00)
+  timeZone?: string;
 }
 
 export interface IPost extends Document {
@@ -158,6 +159,7 @@ const PostSchema = new Schema<IPost>(
       daysOfWeek: [Number],
       dayOfMonth: Number,
       time: { type: String, default: "09:00" },
+      timeZone: String,
     },
     publishedAt: { type: Date },
     jobId: { type: String },

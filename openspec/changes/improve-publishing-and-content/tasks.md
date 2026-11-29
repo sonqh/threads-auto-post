@@ -1,5 +1,10 @@
 # Tasks
 
+## 0. Operator workflow
+
+- [x] 0.1 Fix local calendar dates, require explicit account targets, and scope bulk actions to visible posts. Verify account distribution and reject direct publication status changes. [REQ-UX-001] [REQ-UX-002] Verify: `npm run build --workspaces && npm run lint -w apps/frontend && npm run test:integration:isolated`
+- [ ] 0.2 Simplify Posts on desktop and mobile, add actionable empty and error states, and make the editor and scheduler accessible. Add Excel review and draft preview. [REQ-UX-003] [REQ-UX-004] Verify: `npm run build --workspaces && npm run lint -w apps/frontend && npm run test:integration:isolated`
+
 ## 1. Publishing workflow
 
 - [ ] 1.1 Persist and atomically claim publishing executions. Cover duplicate enqueue, lost enqueue, and ambiguous Meta responses with a fake Threads API. [REQ-PUB-001] Verify: `npm run build -w apps/backend && npm run test:integration:isolated`

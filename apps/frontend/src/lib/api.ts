@@ -1,6 +1,14 @@
 import axios, { type AxiosRequestConfig } from "axios";
+import type { ScheduleConfig } from "@/types";
 
 const API_BASE_URL = "/api";
+
+export function getApiErrorMessage(error: unknown, fallback: string): string {
+  if (axios.isAxiosError<{ error?: string }>(error) && typeof error.response?.data?.error === "string") {
+    return error.response.data.error;
+  }
+  return error instanceof Error ? error.message : fallback;
+}
 
 export interface Post {
   _id: string;
@@ -16,14 +24,7 @@ export interface Post {
   imageUrls: string[];
   mergeLinks?: string;
   scheduledAt?: string;
-  scheduleConfig?: {
-    pattern: "ONCE" | "WEEKLY" | "MONTHLY" | "DATE_RANGE";
-    scheduledAt: string;
-    daysOfWeek?: number[];
-    dayOfMonth?: number;
-    endDate?: string;
-    time?: string;
-  };
+  scheduleConfig?: ScheduleConfig;
   publishingProgress?: {
     status: "pending" | "publishing" | "published" | "failed";
     startedAt?: string;
@@ -108,14 +109,7 @@ export const postsApi = {
 
   async schedulePost(
     id: string,
-    config: {
-      pattern: "ONCE" | "WEEKLY" | "MONTHLY" | "DATE_RANGE";
-      scheduledAt: string;
-      daysOfWeek?: number[];
-      dayOfMonth?: number;
-      endDate?: string;
-      time?: string;
-    },
+    config: ScheduleConfig,
     accountIds?: string[],
   ): Promise<Post> {
     const response = await axios.post(`${API_BASE_URL}/posts/${id}/schedule`, {
@@ -127,14 +121,7 @@ export const postsApi = {
 
   async scheduleToMultipleAccounts(
     id: string,
-    config: {
-      pattern: "ONCE" | "WEEKLY" | "MONTHLY" | "DATE_RANGE";
-      scheduledAt: string;
-      daysOfWeek?: number[];
-      dayOfMonth?: number;
-      endDate?: string;
-      time?: string;
-    },
+    config: ScheduleConfig,
     accountIds: string[],
   ): Promise<{
     success: boolean;
@@ -198,6 +185,7 @@ export const postsApi = {
       randomizeOrder?: boolean;
       seed?: number;
       accountId?: string;
+      accountIds?: string[];
     },
   ): Promise<{
     success: boolean;
@@ -206,6 +194,7 @@ export const postsApi = {
       postId: string;
       content: string;
       scheduledAt: string;
+      accountId?: string;
       status: string;
     }>;
     timeRange: {
@@ -233,24 +222,6 @@ export const postsApi = {
     const response = await axios.post(`${API_BASE_URL}/posts/bulk-cancel`, {
       postIds,
     });
-    return response.data;
-  },
-
-  async bulkUpdateStatus(
-    postIds: string[],
-    newStatus: string,
-  ): Promise<{
-    success: boolean;
-    modifiedCount: number;
-    message: string;
-  }> {
-    const response = await axios.post(
-      `${API_BASE_URL}/posts/bulk-update-status`,
-      {
-        postIds,
-        newStatus,
-      },
-    );
     return response.data;
   },
 

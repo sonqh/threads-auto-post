@@ -2,7 +2,7 @@ import { Router } from "express";
 import { isObjectIdOrHexString } from "mongoose";
 import { PostService } from "../services/PostService.js";
 import { monitoringService } from "../services/MonitoringService.js";
-import { Post, PostStatus } from "../models/Post.js";
+import { Post, PostStatus, SchedulePattern } from "../models/Post.js";
 import type { ScheduleConfig, IPost } from "../models/Post.js";
 
 const router = Router();
@@ -176,182 +176,93 @@ router.get("/:id/progress", async (req, res) => {
   }
 });
 
-// Schedule post with flexible patterns
-// Body: { pattern: "ONCE" | "WEEKLY" | "MONTHLY" | "DATE_RANGE", scheduledAt, daysOfWeek?, dayOfMonth?, endDate?, time? }
+// REQ-UX-001
+function parseSchedule(body: Record<string, unknown>): ScheduleConfig {
+  const { pattern, scheduledAt, daysOfWeek, dayOfMonth, endDate, time, timeZone } = body;
+  if (!Object.values(SchedulePattern).includes(pattern as SchedulePattern)) {
+    throw new Error("Choose a valid schedule pattern");
+  }
+  const date = typeof scheduledAt === "string" ? new Date(scheduledAt) : new Date(NaN);
+  if (!Number.isFinite(date.getTime()) || date <= new Date()) {
+    throw new Error("Scheduled time must be in the future");
+  }
+  const schedule: ScheduleConfig = { pattern: pattern as SchedulePattern, scheduledAt: date };
+
+  if (time !== undefined) {
+    if (typeof time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+      throw new Error("Choose a valid time");
+    }
+    schedule.time = time;
+  }
+  if (timeZone !== undefined) {
+    if (typeof timeZone !== "string") throw new Error("Choose a valid timezone");
+    try {
+      schedule.timeZone = new Intl.DateTimeFormat(undefined, { timeZone }).resolvedOptions().timeZone;
+    } catch {
+      throw new Error("Choose a valid timezone");
+    }
+  }
+  if (schedule.pattern === SchedulePattern.WEEKLY && daysOfWeek !== undefined) {
+    if (!Array.isArray(daysOfWeek) || !daysOfWeek.length ||
+        !daysOfWeek.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)) {
+      throw new Error("Choose at least one valid day of the week");
+    }
+    schedule.daysOfWeek = Array.from(new Set(daysOfWeek));
+  }
+  if (schedule.pattern === SchedulePattern.MONTHLY && dayOfMonth !== undefined) {
+    if (typeof dayOfMonth !== "number" || !Number.isInteger(dayOfMonth) || dayOfMonth < 1 || dayOfMonth > 31) {
+      throw new Error("Choose a day of the month from 1 to 31");
+    }
+    schedule.dayOfMonth = dayOfMonth;
+  }
+  if (schedule.pattern === SchedulePattern.DATE_RANGE) {
+    const end = typeof endDate === "string" ? new Date(endDate) : new Date(NaN);
+    if (!Number.isFinite(end.getTime()) || end < date) throw new Error("Choose an end date after the start time");
+    schedule.endDate = end;
+  }
+  return schedule;
+}
+
+function parseAccountIds(value: unknown): string[] {
+  if (!Array.isArray(value) || !value.length ||
+      !value.every((entry): entry is string => typeof entry === "string" && isObjectIdOrHexString(entry))) {
+    throw new Error("Choose at least one valid Threads account");
+  }
+  return Array.from(new Set(value));
+}
+
 router.post("/:id/schedule", async (req, res) => {
   try {
-    const postId = req.params.id;
-    const {
-      pattern,
-      scheduledAt,
-      daysOfWeek,
-      dayOfMonth,
-      endDate,
-      time,
-      accountIds,
-    } = req.body;
-
-    console.log(`\nSCHEDULE REQUEST RECEIVED:`);
-    console.log(`   Post ID: ${postId}`);
-    console.log(`   Pattern: ${pattern}`);
-    console.log(`   Scheduled At: ${scheduledAt}`);
-    console.log(`   Time: ${time}`);
-    console.log(`   Days of Week: ${daysOfWeek || "N/A"}`);
-    console.log(
-      `   Account IDs: ${accountIds ? accountIds.join(", ") : "N/A"}`,
-    );
-
-    if (!pattern || !scheduledAt) {
-      console.log(`Invalid request: missing pattern or scheduledAt`);
-      return res
-        .status(400)
-        .json({ error: "pattern and scheduledAt are required" });
+    const schedule = parseSchedule(req.body);
+    const accountIds = req.body.accountIds === undefined ? [] : parseAccountIds(req.body.accountIds);
+    if (accountIds.length > 1) {
+      return res.status(400).json({ error: "Use multi-account scheduling for more than one account" });
     }
-
-    // Validate pattern
-    const validPatterns = ["ONCE", "WEEKLY", "MONTHLY", "DATE_RANGE"];
-    if (!validPatterns.includes(pattern)) {
-      console.log(`Invalid pattern: ${pattern}`);
-      return res.status(400).json({
-        error: `Invalid pattern. Must be one of: ${validPatterns.join(", ")}`,
-      });
-    }
-
-    const scheduledDate = new Date(scheduledAt);
-    if (isNaN(scheduledDate.getTime())) {
-      console.log(`Invalid date format: ${scheduledAt}`);
-      return res.status(400).json({ error: "Invalid scheduledAt date format" });
-    }
-
-    console.log(`   Parsed Date: ${scheduledDate.toISOString()}`);
-    console.log(`   Now: ${new Date().toISOString()}`);
-    console.log(`   Is Future: ${scheduledDate > new Date()}`);
-
-    if (scheduledDate <= new Date() && pattern === "ONCE") {
-      console.log(`ONCE pattern requires future date`);
-      return res
-        .status(400)
-        .json({ error: "Scheduled time must be in the future" });
-    }
-
-    const scheduleConfig: ScheduleConfig = {
-      pattern,
-      scheduledAt: scheduledDate,
-      daysOfWeek,
-      dayOfMonth,
-      endDate: endDate ? new Date(endDate) : undefined,
-      time: time || "09:00",
-    };
-
-    // Use first accountId from accountIds array if provided
-    const accountId =
-      accountIds && accountIds.length > 0 ? accountIds[0] : undefined;
-
-    const post = await postService.schedulePost(
-      req.params.id,
-      scheduleConfig,
-      accountId,
-    );
-    console.log(` Post scheduled successfully`);
-    console.log(`   Updated Status: ${post.status}`);
-    console.log(`   Job ID: ${post.jobId || "Not set yet"}`);
-    res.json(post);
+    res.json(await postService.schedulePost(req.params.id, schedule, accountIds[0]));
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Unknown error";
-    console.error(`Schedule error: ${message}`, req.body);
-    res.status(400).json({ error: message });
+    res.status(400).json({ error: error instanceof Error ? error.message : "Could not save the schedule" });
   }
 });
 
-// Schedule post to multiple accounts
-// Creates separate post records for each account, all scheduled for the same time
 router.post("/:id/schedule-multi-account", async (req, res) => {
   try {
-    const postId = req.params.id;
-    const {
-      pattern,
-      scheduledAt,
-      daysOfWeek,
-      dayOfMonth,
-      endDate,
-      time,
-      accountIds,
-    } = req.body;
-
-    console.log(`\nMULTI-ACCOUNT SCHEDULE REQUEST RECEIVED:`);
-    console.log(`   Post ID: ${postId}`);
-    console.log(`   Pattern: ${pattern}`);
-    console.log(`   Scheduled At: ${scheduledAt}`);
-    console.log(
-      `   Account IDs: ${accountIds ? accountIds.join(", ") : "N/A"}`,
-    );
-
-    if (!accountIds || !Array.isArray(accountIds) || accountIds.length === 0) {
-      return res.status(400).json({
-        error: "accountIds array is required and must not be empty",
-      });
-    }
-
-    if (!pattern || !scheduledAt) {
-      return res
-        .status(400)
-        .json({ error: "pattern and scheduledAt are required" });
-    }
-
-    // Validate pattern
-    const validPatterns = ["ONCE", "WEEKLY", "MONTHLY", "DATE_RANGE"];
-    if (!validPatterns.includes(pattern)) {
-      return res.status(400).json({
-        error: `Invalid pattern. Must be one of: ${validPatterns.join(", ")}`,
-      });
-    }
-
-    const scheduledDate = new Date(scheduledAt);
-    if (isNaN(scheduledDate.getTime())) {
-      return res.status(400).json({ error: "Invalid scheduledAt date format" });
-    }
-
-    if (scheduledDate <= new Date() && pattern === "ONCE") {
-      return res
-        .status(400)
-        .json({ error: "Scheduled time must be in the future" });
-    }
-
-    const scheduleConfig: ScheduleConfig = {
-      pattern,
-      scheduledAt: scheduledDate,
-      daysOfWeek,
-      dayOfMonth,
-      endDate: endDate ? new Date(endDate) : undefined,
-      time: time || "09:00",
-    };
-
-    const result = await postService.scheduleToMultipleAccounts(
-      postId,
-      scheduleConfig,
-      accountIds,
-    );
-
-    console.log(`Multi-account schedule successful`);
-    console.log(`   Created ${result.posts.length} posts`);
-    console.log(`   Group ID: ${result.groupId}`);
-
+    const schedule = parseSchedule(req.body);
+    const accountIds = parseAccountIds(req.body.accountIds);
+    const result = await postService.scheduleToMultipleAccounts(req.params.id, schedule, accountIds);
     res.json({
       success: true,
       message: `Scheduled ${result.posts.length} posts to ${accountIds.length} account(s)`,
       groupId: result.groupId,
-      posts: result.posts.map((p) => ({
-        _id: p._id,
-        threadsAccountId: p.threadsAccountId,
-        status: p.status,
-        scheduledAt: p.scheduledAt,
-        bulkPostId: p.bulkPostId,
+      posts: result.posts.map((post) => ({
+        _id: post._id,
+        threadsAccountId: post.threadsAccountId,
+        status: post.status,
+        scheduledAt: post.scheduledAt,
+        bulkPostId: post.bulkPostId,
       })),
     });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Unknown error";
-    console.error(`Multi-account schedule error: ${message}`, req.body);
-    res.status(400).json({ error: message });
+    res.status(400).json({ error: error instanceof Error ? error.message : "Could not save the schedule" });
   }
 });
 
@@ -371,8 +282,10 @@ router.post("/:id/cancel", async (req, res) => {
 // Body: { postIds: string[], startTime: string, endTime: string, randomizeOrder?: boolean, seed?: number }
 router.post("/bulk-schedule", async (req, res) => {
   try {
-    const { postIds, startTime, endTime, randomizeOrder, seed, accountId } =
-      req.body;
+    const { postIds, startTime, endTime, randomizeOrder, seed, accountId, accountIds } = req.body;
+    const targets = accountIds !== undefined
+      ? parseAccountIds(accountIds)
+      : accountId !== undefined ? parseAccountIds([accountId]) : undefined;
 
     console.log(`\nBULK SCHEDULE REQUEST RECEIVED:`);
     console.log(`   Post Count: ${postIds?.length || 0}`);
@@ -423,7 +336,7 @@ router.post("/bulk-schedule", async (req, res) => {
       {
         randomizeOrder,
         seed,
-        accountId,
+        accountIds: targets,
       },
     );
 
@@ -438,6 +351,7 @@ router.post("/bulk-schedule", async (req, res) => {
         postId: r.post._id,
         content: r.post.content.substring(0, 50) + "...",
         scheduledAt: r.scheduledAt.toISOString(),
+        accountId: r.post.threadsAccountId,
         status: r.post.status,
       })),
       timeRange: {
@@ -819,43 +733,9 @@ router.post("/bulk-assign-account", async (req, res) => {
   }
 });
 
-// Bulk update status
-router.post("/bulk-update-status", async (req, res) => {
-  try {
-    const { postIds, newStatus } = req.body;
-
-    if (!postIds || !Array.isArray(postIds) || postIds.length === 0) {
-      return res.status(400).json({
-        error: "postIds array is required and must not be empty",
-      });
-    }
-
-    if (!newStatus) {
-      return res.status(400).json({
-        error: "newStatus is required",
-      });
-    }
-
-    // Validate status is a valid PostStatus
-    const validStatuses = Object.values(PostStatus);
-    if (!validStatuses.includes(newStatus)) {
-      return res.status(400).json({
-        error: `Invalid status. Must be one of: ${validStatuses.join(", ")}`,
-      });
-    }
-
-    const result = await postService.bulkUpdateStatus(postIds, newStatus);
-
-    res.json({
-      success: true,
-      message: `Updated status for ${result.modifiedCount} post(s)`,
-      modifiedCount: result.modifiedCount,
-    });
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Unknown error";
-    console.error(`Bulk update status error: ${message}`);
-    res.status(400).json({ error: message });
-  }
+// REQ-UX-002
+router.post("/bulk-update-status", (_req, res) => {
+  res.status(409).json({ error: "Use the schedule, cancel, publish, or retry action to change post status." });
 });
 
 export default router;

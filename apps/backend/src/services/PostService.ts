@@ -8,6 +8,7 @@ import {
   SchedulePattern,
   type ScheduleConfig,
 } from "../models/Post.js";
+import { CredentialStatus, ThreadsCredential } from "../models/ThreadsCredential.js";
 import { ThreadsAdapter } from "../adapters/ThreadsAdapter.js";
 import { threadsService } from "./ThreadsService.js";
 import { eventDrivenScheduler } from "./EventDrivenScheduler.js";
@@ -364,35 +365,24 @@ export class PostService {
     config: ScheduleConfig,
     accountId?: string,
   ): Promise<IPost> {
-    console.log(`\nPostService.schedulePost() called:`);
-    console.log(`   Post ID: ${postId}`);
-    console.log(`   Account ID: ${accountId || "default"}`);
-    console.log(`   Config:`, config);
-
-    if (config.scheduledAt <= new Date()) {
-      console.log(`Scheduled time is not in the future`);
+    // REQ-UX-001
+    if (!Number.isFinite(config.scheduledAt.getTime()) || config.scheduledAt <= new Date()) {
       throw new Error("Scheduled time must be in the future");
     }
-
+    if (accountId) await this.requireActiveAccounts([accountId]);
     const post = await this.getPost(postId);
-    console.log(`   Found post: "${post.content.substring(0, 40)}..."`);
-
     this.validatePostForPublishing(post);
-    console.log(` Post validation passed`);
-
-    post.status = PostStatus.SCHEDULED;
-    post.scheduledAt = config.scheduledAt;
-    post.scheduleConfig = config;
-
-    // Set account ID if provided
-    if (accountId) {
-      post.threadsAccountId = accountId as any;
-    }
-
-    const savedPost = await post.save();
-    console.log(` Post saved with status: ${savedPost.status}`);
-    console.log(`   Scheduled At: ${savedPost.scheduledAt?.toISOString()}`);
-    console.log(`   Schedule Config:`, savedPost.scheduleConfig);
+    const savedPost = await Post.findOneAndUpdate(
+      { _id: postId, status: { $in: [PostStatus.DRAFT, PostStatus.SCHEDULED] }, threadsPostId: { $in: [null, ""] } },
+      { $set: {
+        status: PostStatus.SCHEDULED,
+        scheduledAt: config.scheduledAt,
+        scheduleConfig: config,
+        ...(accountId && { threadsAccountId: accountId }),
+      } },
+      { new: true, runValidators: true },
+    );
+    if (!savedPost) throw new Error("Only drafts and unpublished scheduled posts can be scheduled");
 
     // 🎯 EVENT: Notify scheduler of new scheduled post
     // 🐛 BUG FIX #2: Properly await event handler to ensure scheduler updates before returning
@@ -432,8 +422,11 @@ export class PostService {
       throw new Error("Scheduled time must be in the future");
     }
 
-    // Get source post
+    await this.requireActiveAccounts(accountIds);
     const sourcePost = await this.getPost(sourcePostId);
+    if (sourcePost.status !== PostStatus.DRAFT || sourcePost.threadsPostId) {
+      throw new Error("Only drafts can be scheduled to multiple accounts");
+    }
     console.log(
       `   Found source post: "${sourcePost.content.substring(0, 40)}..."`,
     );
@@ -630,6 +623,7 @@ export class PostService {
       randomizeOrder?: boolean;
       seed?: number;
       accountId?: string;
+      accountIds?: string[];
     },
   ): Promise<
     Array<{
@@ -649,6 +643,16 @@ export class PostService {
     if (startTime < new Date()) {
       throw new Error("Start time must be in the future");
     }
+
+    if (new Set(postIds).size !== postIds.length || !postIds.every(isObjectIdOrHexString)) {
+      throw new Error("Choose distinct, valid posts");
+    }
+    const targets = options?.accountIds ?? (options?.accountId ? [options.accountId] : []);
+    if (targets.length) await this.requireActiveAccounts(targets);
+    const drafts = await Post.find({ _id: { $in: postIds }, status: PostStatus.DRAFT, threadsPostId: { $in: [null, ""] } });
+    if (drafts.length !== postIds.length) throw new Error("Only drafts can be scheduled in bulk");
+    drafts.forEach((post) => this.validatePostForPublishing(post));
+    const accountsByPost = new Map(postIds.map((id, index) => [id, targets[index % targets.length]]));
 
     const postCount = postIds.length;
     const totalDuration = endTime.getTime() - startTime.getTime();
@@ -754,7 +758,7 @@ export class PostService {
       const post = await this.schedulePost(
         postId,
         scheduleConfig,
-        options?.accountId,
+        accountsByPost.get(postId),
       );
       results.push({ post, scheduledAt });
 
@@ -922,25 +926,16 @@ export class PostService {
     return { success: true, modifiedCount: result.modifiedCount || 0 };
   }
 
-  /**
-   * Bulk update status for multiple posts
-   */
-  async bulkUpdateStatus(
-    postIds: string[],
-    newStatus: PostStatus,
-  ): Promise<{ success: boolean; modifiedCount: number }> {
-    const result = await Post.updateMany(
-      { _id: { $in: postIds } },
-      { $set: { status: newStatus } },
-    );
-
-    log.info(
-      `Bulk updated status to ${newStatus} for ${result.modifiedCount} posts`,
-      { postIds: postIds.length },
-    );
-
-    return { success: true, modifiedCount: result.modifiedCount || 0 };
+  private async requireActiveAccounts(accountIds: string[]): Promise<void> {
+    if (!accountIds.length || !accountIds.every(isObjectIdOrHexString) ||
+        await ThreadsCredential.countDocuments({
+          _id: { $in: accountIds },
+          status: CredentialStatus.ACTIVE,
+        }) !== new Set(accountIds).size) {
+      throw new Error("Choose active Threads accounts");
+    }
   }
+
 }
 
 export const postService = new PostService();

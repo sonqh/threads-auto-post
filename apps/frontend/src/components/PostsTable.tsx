@@ -13,6 +13,7 @@ import type { StoredCredential } from "@/hooks/useCredentials";
 interface PostsTableProps {
   posts: Post[];
   selectedIds: Set<string>;
+  onSelectAll: (checked: boolean) => void;
   onSelectPost: (id: string) => void;
   onEditPost: (post: Post) => void;
   onPublish: (postId: string) => void;
@@ -29,6 +30,7 @@ interface PostsTableProps {
 export const PostsTable = ({
   posts,
   selectedIds,
+  onSelectAll,
   onSelectPost,
   onEditPost,
   onPublish,
@@ -42,16 +44,6 @@ export const PostsTable = ({
   credentials,
 }: PostsTableProps) => {
   const allSelected = posts.length > 0 && selectedIds.size === posts.length;
-
-  const handleSelectAll = () => {
-    posts.forEach((post) => {
-      if (!allSelected && !selectedIds.has(post._id)) {
-        onSelectPost(post._id);
-      } else if (allSelected && selectedIds.has(post._id)) {
-        onSelectPost(post._id);
-      }
-    });
-  };
 
   if (posts.length === 0) {
     return (
@@ -68,8 +60,9 @@ export const PostsTable = ({
           <TableRowComponent>
             <TableHead className="w-12 sticky left-0 z-20 bg-white shadow-[2px_0_4px_rgba(0,0,0,0.05)]">
               <Checkbox
-                checked={allSelected}
-                onCheckedChange={handleSelectAll}
+                aria-label="Select all visible posts"
+                checked={allSelected || (selectedIds.size > 0 ? "indeterminate" : false)}
+                onCheckedChange={(checked) => onSelectAll(checked === true)}
               />
             </TableHead>
             <TableHead className="min-w-[300px] max-w-[500px]">
