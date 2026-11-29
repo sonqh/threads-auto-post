@@ -134,3 +134,12 @@ Run these commands from the repository root. Install dependencies with `npm ci` 
 - Name the remaining blockers and the limits of your verification.
 - For a repository or PR review, include the reviewed commit.
 - For each finding, state the problem, the impact, and the fix you propose.
+
+## Spec-driven development
+
+- Install the pinned `spec-ctx` CLI with the root `npm ci`.
+- Run `npm exec -- specctx status` to inspect OpenSpec changes and select the next task. Use `npm exec -- specctx task start <task>` to load its requirements and verification command.
+- Give changes stable requirement and scenario IDs. Link implementation and tests to those IDs. Record a successful Verify command with `npm exec -- specctx task done <task>` and keep its evidence under `.ctx/evidence/`.
+- Run `npm exec -- specctx gate --strict` before requesting review. It uses the pinned OpenSpec release in `spec-ctx.toml`.
+- Use `npm run test:integration:isolated` for integration tests. It uses a disposable database name and a dedicated Redis container.
+- Record reproducible CLI issues in `docs/spec-ctx-bugs.md`.

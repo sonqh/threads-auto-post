@@ -1,0 +1,25 @@
+{
+  "at": "2026-11-28T18:40:26.534Z",
+  "bundle_chars": 4064,
+  "files": {
+    "apps/backend/src/services/PostService.ts": "f5e1f54878bca794f930a2c3173e0e64a4a0bda3a9fc48781625c4d9950d2b0f",
+    "apps/backend/tests/integration/PostService.test.ts": "19b187e2e198c9c57350f2274dc970299bda3ab814a0cf8851a854c303bb1d52",
+    "apps/frontend/src/components/PostsList.tsx": "42e689501436993030af41e949355284c1f15795821028a6cbdca601c301a783"
+  },
+  "kind": "command",
+  "reason": "Include browser-discovered text-only editor fix",
+  "reqs": [
+    "REQ-POST-001",
+    "REQ-POST-002",
+    "REQ-POST-003"
+  ],
+  "started_at": "2026-11-28T18:40:10.637Z",
+  "task": "stabilize-post-workflow/1.1",
+  "tool_version": "0.6.0",
+  "verify": {
+    "command": "npm run build --workspaces && npm run lint -w apps/frontend && npm run test:integration:isolated",
+    "exit": 0,
+    "stderr_tail": "<empty line>\nstderr | unknown test\n.env file not found at ./apps/backend/.env, trying current directory\nNo .env file found, using environment variables only\n⚠️  THREADS_CLIENT_ID and THREADS_CLIENT_SECRET are not configured. OAuth flow will not work. Users will need to manually enter credentials or use legacy mode with THREADS_ACCESS_TOKEN.\n\nstderr | unknown test\n<empty line>\nstderr | unknown test\n<empty line>\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice",
+    "stdout_sha256": "60c583f10bb5d9dfe10b2b9e95fe7ddb96ead78174485509003bcb10926a447c"
+  }
+}

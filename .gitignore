@@ -25,3 +25,9 @@ dist-ssr
 .turbo
 *.env
 apps/backend/src/scripts/instagram-museinrose102-2026-01-04-JzumtgsY
+
+# spec-ctx
+.ctx/index.json
+adopt-report.md
+.ctx/current.json
+.ctx/gate-log.jsonl
