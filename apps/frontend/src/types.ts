@@ -39,9 +39,11 @@ export interface Post {
   comment?: string;
   commentStatus?: "NONE" | "PENDING" | "POSTING" | "POSTED" | "FAILED";
   commentError?: string;
+  commentNeedsReview?: boolean;
   threadsPostId?: string;
   publishingExecutionId?: string;
   publishingNeedsReview?: boolean;
+  latestPublishedExecutionId?: string;
   threadsAccountId?: string;
   scheduledAt?: string | Date;
   scheduleConfig?: ScheduleConfig;

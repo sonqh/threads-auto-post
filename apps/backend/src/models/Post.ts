@@ -72,6 +72,7 @@ export interface IPost extends Document {
   publishingExecutionId?: string;
   publishingDispatchId?: string;
   publishingNeedsReview?: boolean;
+  latestPublishedExecutionId?: string;
   publishingProgress?: {
     status: "pending" | "publishing" | "published" | "failed" | "ready_to_retry";
     startedAt?: Date;
@@ -94,6 +95,7 @@ export interface IPost extends Document {
   // Comment tracking (separate from post status)
   commentStatus: CommentStatus;
   commentError?: string;
+  commentNeedsReview?: boolean;
   commentRetryCount?: number;
   threadsCommentId?: string; // Stored after successful comment
 
@@ -169,6 +171,7 @@ const PostSchema = new Schema<IPost>(
     publishingExecutionId: String,
     publishingDispatchId: String,
     publishingNeedsReview: Boolean,
+    latestPublishedExecutionId: String,
     publishingProgress: {
       status: {
         type: String,
@@ -194,6 +197,7 @@ const PostSchema = new Schema<IPost>(
       default: CommentStatus.NONE,
     },
     commentError: { type: String },
+    commentNeedsReview: Boolean,
     commentRetryCount: { type: Number, default: 0 },
     threadsCommentId: { type: String },
     error: { type: String },

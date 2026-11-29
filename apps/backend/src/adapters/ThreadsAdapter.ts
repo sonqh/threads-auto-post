@@ -53,43 +53,27 @@ export class ThreadsAdapter extends BasePlatformAdapter {
     return text.match(urlRegex) || [];
   }
 
-  /**
-   * Split comment into parts if it exceeds link limit
-   */
-  private splitCommentByLinkLimit(
-    text: string,
-    maxLinks: number = 5
-  ): string[] {
-    const lines = text.split("\n");
+  // REQ-PUB-002
+  splitComment(text: string): string[] {
     const parts: string[] = [];
-    let currentPart = "";
-    let currentLinkCount = 0;
-
-    for (const line of lines) {
-      const lineUrls = this.extractUrls(line);
-      const lineUrlCount = lineUrls.length;
-
-      // If adding this line would exceed limit, start a new part
-      if (currentLinkCount + lineUrlCount > maxLinks && currentPart.trim()) {
-        parts.push(currentPart.trim());
-        currentPart = line;
-        currentLinkCount = lineUrlCount;
-      } else {
-        if (currentPart) {
-          currentPart += "\n" + line;
-        } else {
-          currentPart = line;
-        }
-        currentLinkCount += lineUrlCount;
+    let part = "";
+    let links = 0;
+    for (const token of text.split(/(\s+)/)) {
+      const count = this.extractUrls(token).length;
+      if (count && links === 5) {
+        parts.push(part.trim());
+        part = "";
+        links = 0;
       }
+      part += token;
+      links += count;
     }
+    if (part.trim()) parts.push(part.trim());
+    return parts;
+  }
 
-    // Add remaining part
-    if (currentPart.trim()) {
-      parts.push(currentPart.trim());
-    }
-
-    return parts.length > 0 ? parts : [text];
+  createReplyContainer(postId: string, text: string): Promise<string> {
+    return this.createCommentContainer(postId, text);
   }
 
   // REQ-PUB-001
@@ -240,7 +224,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
 
       if (commentUrls.length > 5) {
         // Split comment into multiple parts
-        const commentParts = this.splitCommentByLinkLimit(comment, 5);
+        const commentParts = this.splitComment(comment);
         log.info(
           `Comment split into ${commentParts.length} parts due to link limit`
         );

@@ -20,10 +20,12 @@ export interface Post {
   threadsPostId?: string;
   publishingExecutionId?: string;
   publishingNeedsReview?: boolean;
+  latestPublishedExecutionId?: string;
   postType: "TEXT" | "IMAGE" | "CAROUSEL" | "VIDEO";
   comment?: string;
   commentStatus?: "NONE" | "PENDING" | "POSTING" | "POSTED" | "FAILED";
   commentError?: string;
+  commentNeedsReview?: boolean;
   videoUrl?: string;
   imageUrls: string[];
   mergeLinks?: string;
@@ -225,6 +227,11 @@ export const postsApi = {
     const response = await axios.post(`${API_BASE_URL}/posts/bulk-cancel`, {
       postIds,
     });
+    return response.data;
+  },
+
+  async retryComment(id: string): Promise<{ accepted: true }> {
+    const response = await axios.post(`${API_BASE_URL}/posts/${id}/retry-comment`);
     return response.data;
   },
 

@@ -3,14 +3,12 @@ import dotenvConfig from "./config/dotenv.config.js";
 import { connectDatabase, disconnectDatabase } from "./config/database.js";
 import { log } from "./config/logger.js";
 import { createRedisConnection } from "./config/redis.js";
-import { CommentStatus, Post, PostStatus } from "./models/Post.js";
+import { CommentStatus, Post } from "./models/Post.js";
 import { PublishingExecution } from "./models/PublishingExecution.js";
-import { CredentialStatus } from "./models/ThreadsCredential.js";
-import { ThreadsAdapter } from "./adapters/ThreadsAdapter.js";
 import { eventDrivenScheduler } from "./services/EventDrivenScheduler.js";
 import { schedulerService } from "./services/SchedulerService.js";
 import { publishingService } from "./services/PublishingService.js";
-import { threadsService } from "./services/ThreadsService.js";
+import { commentPublishingService } from "./services/CommentPublishingService.js";
 
 dotenvConfig.config();
 const connection = createRedisConnection();
@@ -23,50 +21,28 @@ interface PublishingJob {
   accountId?: string;
 }
 
-async function publishReply(postId: string, platformPostId: string, text: string, accountId?: string) {
-  const maxRetries = Number(process.env.COMMENT_MAX_RETRIES ?? "3");
-  const post = await Post.findOneAndUpdate({
-    _id: postId, threadsPostId: platformPostId,
-    commentStatus: { $in: [CommentStatus.PENDING, CommentStatus.FAILED] },
-    $or: [{ commentRetryCount: null }, { commentRetryCount: { $lt: maxRetries } }],
-  }, { $set: { commentStatus: CommentStatus.POSTING }, $inc: { commentRetryCount: 1 } });
-  if (!post) return;
-
-  const projection = { _id: postId, threadsPostId: platformPostId, commentStatus: CommentStatus.POSTING };
-  try {
-    const credential = accountId ? await threadsService.getCredentialById(accountId) : null;
-    const token = credential?.longLivedAccessToken || credential?.accessToken;
-    if (accountId && (!credential?.threadsUserId || credential.status !== CredentialStatus.ACTIVE || !token)) {
-      throw new Error("The selected Threads account is unavailable");
-    }
-    const adapter = new ThreadsAdapter(credential?.threadsUserId, token);
-    const result = await adapter.publishComment(platformPostId, text);
-    if (!result.success) throw new Error(result.error ?? "Comment failed");
-    await Post.updateOne(projection, {
-      $set: { commentStatus: CommentStatus.POSTED, threadsCommentId: result.commentId },
-      $unset: { commentError: 1 },
-    });
-  } catch (error: unknown) {
-    await Post.updateOne(projection, { $set: {
-      commentStatus: CommentStatus.FAILED,
-      commentError: error instanceof Error ? error.message : "Comment failed",
-    } });
-  }
-}
-
 // REQ-PUB-001
 const worker = new Worker<PublishingJob>("post-publishing", async (job) => {
   const { postId, accountId, commentOnlyRetry } = job.data;
   let { executionId } = job.data;
+  if (commentOnlyRetry) {
+    if (executionId) {
+      await commentPublishingService.process(executionId);
+    } else {
+      const post = await Post.findById(postId);
+      if (post?.latestPublishedExecutionId) {
+        await commentPublishingService.retry(post.latestPublishedExecutionId);
+      } else if (post?.threadsPostId && post.commentStatus === CommentStatus.FAILED) {
+        await Post.updateOne({ _id: postId, latestPublishedExecutionId: null, commentStatus: CommentStatus.FAILED }, {
+          $set: { commentNeedsReview: true, commentError: "Verify the previous comment on Threads before retrying." },
+        });
+      }
+    }
+    return;
+  }
   if (!executionId) {
     const post = await Post.findById(postId);
     if (!post) return { skipped: true };
-    if (commentOnlyRetry) {
-      if (post.threadsPostId && post.comment) {
-        await publishReply(postId, post.threadsPostId, post.comment, post.threadsAccountId?.toString() ?? accountId);
-      }
-      return;
-    }
     executionId = await publishingService.acceptLegacy(post, String(job.id), job.attemptsStarted - 1, accountId);
   }
   if (!executionId) return { skipped: true };
@@ -75,9 +51,7 @@ const worker = new Worker<PublishingJob>("post-publishing", async (job) => {
   if (result?.state === "FAILED" || result?.state === "REVIEW") {
     throw new UnrecoverableError(result.error ?? "Publishing failed");
   }
-  if (result?.platformPostId && result.snapshot.comment?.trim()) {
-    await publishReply(postId, result.platformPostId, result.snapshot.comment, result.accountId);
-  }
+  if (result?.state === "SUCCEEDED") await commentPublishingService.enqueueInitial(result);
   if (result?.occurrenceAt && useEventScheduler) await eventDrivenScheduler.scheduleNextCheck();
   return { executionId, success: result?.state === "SUCCEEDED", platformPostId: result?.platformPostId };
 }, {
@@ -112,10 +86,8 @@ async function recover() {
   recovering = true;
   try {
     await publishingService.recoverQueue();
-    if (useEventScheduler) {
-      await eventDrivenScheduler.scheduleNextCheck();
-      await eventDrivenScheduler.processFailedComments();
-    }
+    await commentPublishingService.recover();
+    if (useEventScheduler) await eventDrivenScheduler.scheduleNextCheck();
   } catch (error: unknown) {
     log.error("Publishing recovery failed", error);
   } finally {

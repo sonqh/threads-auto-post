@@ -360,7 +360,8 @@ export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }
 
   const hasPendingPublications = posts.some((post) =>
     post.status === PostStatus.PUBLISHING ||
-    (post.status === PostStatus.SCHEDULED && Boolean(post.publishingExecutionId)),
+    (post.status === PostStatus.SCHEDULED && Boolean(post.publishingExecutionId)) ||
+    (post.threadsPostId && (post.commentStatus === "PENDING" || post.commentStatus === "POSTING")),
   );
 
   useEffect(() => {
@@ -378,6 +379,16 @@ export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }
       await fetchPosts(selectedStatus || undefined, page, undefined, selectedAccountId || undefined, true);
     } catch (error: unknown) {
       setActionNotice(getApiErrorMessage(error, "Could not retry the post."));
+    }
+  }
+
+  async function retryComment(postId: string) {
+    try {
+      await postsApi.retryComment(postId);
+      setActionNotice("Comment retry queued.");
+      await fetchPosts(selectedStatus || undefined, page, undefined, selectedAccountId || undefined, true);
+    } catch (error: unknown) {
+      setActionNotice(getApiErrorMessage(error, "Could not retry the comment."));
     }
   }
 
@@ -780,6 +791,7 @@ export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }
               onEditPost={handleEditPost}
               onPublish={handlePublish}
               onRetryPublish={retryPublication}
+              onRetryComment={retryComment}
               onSchedule={handleSchedule}
               onCancel={handleCancel}
               onDelete={handleDeletePost}

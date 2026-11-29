@@ -16,7 +16,7 @@ const leaseMs = 15 * 60_000;
 
 export interface PublishingAdapter {
   createPostContainer(snapshot: PublishingExecutionData["snapshot"]): Promise<string>;
-  waitForContainerStatus(containerId: string): Promise<void>;
+  waitForContainerStatus(containerId: string, timeoutMs?: number): Promise<void>;
   sendContainerOnce(containerId: string): Promise<string>;
   checkContainerStatus(containerId: string): Promise<{
     status: string;
@@ -31,7 +31,7 @@ export function publishingJobId(executionId: string): string {
   return `publish-${executionId}`;
 }
 
-async function accountAdapter(accountId?: string): Promise<PublishingAdapter> {
+export async function threadsAdapterForAccount(accountId?: string): Promise<ThreadsAdapter> {
   if (!accountId) {
     const { THREADS_USER_ID: userId, THREADS_ACCESS_TOKEN: token } = process.env;
     if (userId && token) return new ThreadsAdapter(userId, token);
@@ -72,7 +72,7 @@ function message(error: unknown, fallback: string): string {
 // REQ-PUB-001
 export class PublishingService {
   constructor(
-    private readonly adapterFor: AdapterFactory = accountAdapter,
+    private readonly adapterFor: AdapterFactory = threadsAdapterForAccount,
     private readonly enqueue: Enqueue = enqueueExecution,
   ) {}
 
@@ -327,7 +327,10 @@ export class PublishingService {
     platformPostId?: string,
   ) {
     const finished = await PublishingExecution.findOneAndUpdate({ _id: execution._id, leaseId: execution.leaseId }, {
-      $set: { state, finishedAt: new Date(), error, platformPostId },
+      $set: {
+        state, finishedAt: new Date(), error, platformPostId,
+        ...(state === "SUCCEEDED" && execution.snapshot.comment?.trim() && { commentState: "PENDING" }),
+      },
       $unset: { leaseId: 1, leaseUntil: 1 },
     }, { new: true });
     if (finished && state !== "CANCELLED") await this.project(finished);
@@ -355,6 +358,7 @@ export class PublishingService {
           },
           ...(success ? {
             threadsPostId: execution.platformPostId, publishedAt: execution.finishedAt,
+            latestPublishedExecutionId: execution._id,
             commentStatus: execution.snapshot.comment?.trim() ? CommentStatus.PENDING : CommentStatus.NONE,
           } : { error: execution.error }),
           ...(next && { scheduledAt: next }),
@@ -362,7 +366,7 @@ export class PublishingService {
         $unset: {
           publishingDispatchId: 1,
           ...(next && { publishingExecutionId: 1, jobId: 1 }),
-          ...(success && { error: 1, commentError: 1, threadsCommentId: 1, commentRetryCount: 1 }),
+          ...(success && { error: 1, commentError: 1, commentNeedsReview: 1, threadsCommentId: 1, commentRetryCount: 1 }),
         },
       });
     }

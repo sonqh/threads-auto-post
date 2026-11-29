@@ -35,6 +35,7 @@ interface PostRowProps {
   onEdit: (post: Post) => void;
   onPublish: (postId: string) => void;
   onRetryPublish: (postId: string) => void;
+  onRetryComment: (postId: string) => void;
   onSchedule: (postId: string) => void;
   onCancel: (postId: string) => void;
   onDelete: (postId: string) => void;
@@ -53,6 +54,7 @@ export const PostRow: React.FC<PostRowProps> = ({
   onEdit,
   onPublish,
   onRetryPublish,
+  onRetryComment,
   onSchedule,
   onCancel,
   onDelete,
@@ -229,10 +231,18 @@ export const PostRow: React.FC<PostRowProps> = ({
           {post.status === "FAILED" && post.error && (
             <p className="mt-1 break-words text-xs text-red-700">{post.error}</p>
           )}
+          {post.threadsPostId && (
+            <p className="mt-1 break-all text-xs text-muted-foreground">Threads ID: {post.threadsPostId}</p>
+          )}
           {post.commentStatus === "FAILED" && (
-            <p className="mt-1 break-words text-xs text-amber-800">
-              Comment failed{post.commentError ? `: ${post.commentError}` : ""}
-            </p>
+            <div className="mt-1 break-words text-xs text-amber-800">
+              <p>{post.commentNeedsReview ? "Comment needs review" : "Comment failed"}{post.commentError ? `: ${post.commentError}` : ""}</p>
+              {!post.commentNeedsReview && post.latestPublishedExecutionId && (
+                <Button size="sm" variant="outline" className="mt-1" onClick={() => onRetryComment(post._id)}>
+                  Retry Comment
+                </Button>
+              )}
+            </div>
           )}
         </TableCell>
 

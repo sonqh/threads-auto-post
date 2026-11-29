@@ -1,8 +1,9 @@
 import { Router } from "express";
 import { isObjectIdOrHexString } from "mongoose";
 import { PostService } from "../services/PostService.js";
+import { commentPublishingService } from "../services/CommentPublishingService.js";
 import { monitoringService } from "../services/MonitoringService.js";
-import { Post, PostStatus, SchedulePattern } from "../models/Post.js";
+import { CommentStatus, Post, PostStatus, SchedulePattern } from "../models/Post.js";
 import type { ScheduleConfig, IPost } from "../models/Post.js";
 
 const router = Router();
@@ -738,6 +739,23 @@ router.post("/bulk-assign-account", async (req, res) => {
     const message = error instanceof Error ? error.message : "Unknown error";
     console.error(`Bulk assign account error: ${message}`);
     res.status(400).json({ error: message });
+  }
+});
+
+// REQ-PUB-002
+router.post("/:id/retry-comment", async (req, res) => {
+  try {
+    if (!isObjectIdOrHexString(req.params.id)) return res.status(400).json({ error: "Invalid post ID." });
+    const post = await Post.findById(req.params.id);
+    if (!post) return res.status(404).json({ error: "Post not found." });
+    if (!post.threadsPostId || !post.latestPublishedExecutionId ||
+        post.commentStatus !== CommentStatus.FAILED || post.commentNeedsReview ||
+        !await commentPublishingService.retry(post.latestPublishedExecutionId)) {
+      return res.status(409).json({ error: "This comment cannot be retried. Verify its result on Threads." });
+    }
+    res.status(202).json({ accepted: true });
+  } catch {
+    res.status(500).json({ error: "Could not queue the comment retry." });
   }
 });
 

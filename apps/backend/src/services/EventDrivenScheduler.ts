@@ -1,9 +1,7 @@
 import {
   Post,
   PostStatus,
-  CommentStatus,
 } from "../models/Post.js";
-import { postQueue } from "../queue/postQueue.js";
 import {
   schedulerQueue,
   getNextExecutionAt,
@@ -383,55 +381,7 @@ export class EventDrivenScheduler {
     }
   }
 
-  /**
-   * Process failed comments (can run periodically or be event-triggered)
-   */
-  async processFailedComments(): Promise<void> {
-    try {
-      const maxRetries = parseInt(process.env.COMMENT_MAX_RETRIES || "3", 10);
 
-      const postsWithFailedComments = await Post.find({
-        status: PostStatus.PUBLISHED,
-        threadsPostId: { $exists: true, $ne: null },
-        commentStatus: CommentStatus.FAILED,
-        comment: { $exists: true, $ne: "" },
-        commentRetryCount: { $lt: maxRetries },
-      }).limit(5);
-
-      if (postsWithFailedComments.length === 0) {
-        return;
-      }
-
-      log.info(`Retrying ${postsWithFailedComments.length} failed comments`);
-
-      for (const post of postsWithFailedComments) {
-        try {
-          const jobId = `comment-retry-${post._id}-${Date.now()}`;
-          await postQueue.add(
-            "publish-post",
-            {
-              postId: post._id,
-              commentOnlyRetry: true,
-            },
-            {
-              jobId,
-              attempts: 1,
-            }
-          );
-
-          log.info(`Queued comment retry for ${post._id}`);
-        } catch (error) {
-          log.error(`Failed to queue comment retry for ${post._id}:`, {
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
-      }
-    } catch (error) {
-      log.error("Error in processFailedComments:", {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
 }
 
 export const eventDrivenScheduler = new EventDrivenScheduler();

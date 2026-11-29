@@ -18,6 +18,7 @@ interface PostsTableProps {
   onEditPost: (post: Post) => void;
   onPublish: (postId: string) => void;
   onRetryPublish: (postId: string) => void;
+  onRetryComment: (postId: string) => void;
   onSchedule: (postId: string) => void;
   onCancel: (postId: string) => void;
   onDelete: (postId: string) => void;
@@ -36,6 +37,7 @@ export const PostsTable = ({
   onEditPost,
   onPublish,
   onRetryPublish,
+  onRetryComment,
   onSchedule,
   onCancel,
   onDelete,
@@ -97,6 +99,7 @@ export const PostsTable = ({
               onEdit={onEditPost}
               onPublish={onPublish}
               onRetryPublish={onRetryPublish}
+              onRetryComment={onRetryComment}
               onSchedule={onSchedule}
               onCancel={onCancel}
               onDelete={onDelete}
