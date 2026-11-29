@@ -1,0 +1,25 @@
+{
+  "at": "2026-11-29T09:14:31.771Z",
+  "files": {
+    "apps/backend/src/routes/posts.ts": "d1c84565f000573d7cdfbaf16c3c8013adb350a94a33dfdd0eb864a069db10b1",
+    "apps/backend/src/services/PostService.ts": "978fbd7d06a31201d8589e8dba9274ba0fd2b319c2ed3b9909d4bf23d29541aa",
+    "apps/backend/tests/integration/PostService.test.ts": "19b187e2e198c9c57350f2274dc970299bda3ab814a0cf8851a854c303bb1d52",
+    "apps/frontend/src/components/EditPostModal.tsx": "0a68362b509f5fdbece23e3c12aea069bef13d0c956aeee13fc7bc359894b723",
+    "apps/frontend/src/components/PostsList.tsx": "82f3fd708eda100d2b367e77e570b879bc82928fe4b344152c84291a8cb41cfe"
+  },
+  "kind": "command",
+  "reason": "Refresh evidence for the final shared publishing and operator workflow",
+  "reqs": [
+    "REQ-POST-001",
+    "REQ-POST-002",
+    "REQ-POST-003"
+  ],
+  "task": "stabilize-post-workflow/1.1",
+  "tool_version": "0.6.0",
+  "verify": {
+    "command": "npm run build --workspaces && npm run lint -w apps/frontend && npm run test:integration:isolated",
+    "exit": 0,
+    "stderr_tail": "[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\n Container threads-mongodb Running \n Container threads-mongodb Waiting \n Container threads-mongodb Healthy \n(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:\n  - `__dirname` (vitest.config.ts:15:25). Use `import.meta.dirname` instead\nSet `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.",
+    "stdout_sha256": "3e61261b71d58a1e05f45aebce6515f9752288e4dca2a05a09ea897f753c0651"
+  }
+}

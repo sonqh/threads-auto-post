@@ -17,3 +17,7 @@
 
 - [x] 2.1 Add a bounded suggestion API with an injectable provider. Validate the brief, language, and generated text. Cover timeouts, invalid output, and the absence of draft and publishing writes. [REQ-DRAFT-001] Verify: `npm run build -w apps/backend && npm run test:integration:isolated`
 - [x] 2.2 Add generation, review, and explicit save to the existing editor. Exercise generate, edit, save, and provider failure in the browser with a fake response. [REQ-DRAFT-001] Verify: `npm run build -w apps/frontend && npm run lint -w apps/frontend`
+
+## 3. Regression verification
+
+- [x] 3.1 Keep repeatable browser and HTTP regression tests for the operator scenarios and explicit draft save. [REQ-UX-001] [REQ-UX-002] [REQ-UX-003] [REQ-UX-004] [REQ-DRAFT-001] Verify: `npm run build -w apps/frontend && npm run lint -w apps/frontend && npm run test:browser -w apps/frontend && npm run test:integration:isolated`

@@ -1,0 +1,24 @@
+{
+  "at": "2026-11-29T10:04:41.984Z",
+  "bundle_chars": 7947,
+  "files": {
+    "apps/backend/src/adapters/ThreadsAdapter.ts": "8b5d2c6857a53add00c8ed2ea26357345d5b3378a5d5c9ab5fe39bee8ca2c378",
+    "apps/backend/src/models/PublishingExecution.ts": "b03be3d39ee89c508991655e08455c2b14551a42d2a990ec4e79416b15f26821",
+    "apps/backend/src/services/PublishingService.ts": "a42a80ca28dde495189ae34bd93a6cac1b73ee76d16304c410d0cc948e01ef61",
+    "apps/backend/tests/integration/PublishingService.test.ts": "0e0835e34adb1a341a93d463114dfceeee8324d809e9dd7248cb5bb0368e3f7e"
+  },
+  "kind": "command",
+  "reason": "Refresh evidence for the final shared publishing and operator workflow",
+  "reqs": [
+    "REQ-PUB-001"
+  ],
+  "started_at": "2026-11-29T10:02:47.644Z",
+  "task": "improve-publishing-and-content/1.1",
+  "tool_version": "0.6.0",
+  "verify": {
+    "command": "npm run build -w apps/backend && npm run test:integration:isolated",
+    "exit": 0,
+    "stderr_tail": " Container threads-mongodb Running \n Container threads-mongodb Waiting \n Container threads-mongodb Healthy \n(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:\n  - `__dirname` (vitest.config.ts:15:25). Use `import.meta.dirname` instead\nSet `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.",
+    "stdout_sha256": "c58cad947a69ad71a78663da86b6501db0d9320d715ca5ed0a111b4d668f4395"
+  }
+}

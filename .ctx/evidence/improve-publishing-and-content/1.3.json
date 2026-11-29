@@ -1,10 +1,9 @@
 {
-  "at": "2026-11-29T10:15:29.696Z",
-  "bundle_chars": 7536,
+  "at": "2026-11-29T10:27:39.122Z",
   "files": {
     "apps/backend/src/adapters/ThreadsAdapter.ts": "cc90269bf3aa818730fe60f19c2c5ee39256d4e7a93ea87b2187911b1d5fc891",
-    "apps/backend/src/models/PublishingExecution.ts": "1372a786c317e441dc7037f8871360e6bae911d6c3d09cb31ab1b339ddb8e587",
-    "apps/backend/src/routes/posts.ts": "c930f38635d2617896044fa8da811d20fd06696a9d862f390086f65eb88c4dd5",
+    "apps/backend/src/models/PublishingExecution.ts": "b4cbde017c48d31fe6f97c89971c796e51e80257c22aa31c2ac38cea712e2028",
+    "apps/backend/src/routes/posts.ts": "c82021cc9a3942240e74b95dfb7f7a3d0b9a9f40843d1ca4343f59448548cfbf",
     "apps/backend/src/services/CommentPublishingService.ts": "5d1da0f3d2e09e424be28f68ff26460552665139798e78c4a9796fd18730c756",
     "apps/backend/tests/integration/CommentPublishingService.test.ts": "927d066516c1e31434ebe0c1a40ae8d3f386f94404ae03bcac3e22fb878b15c2"
   },
@@ -12,13 +11,12 @@
   "reqs": [
     "REQ-PUB-002"
   ],
-  "started_at": "2026-11-29T10:11:43.442Z",
   "task": "improve-publishing-and-content/1.3",
   "tool_version": "0.6.0",
   "verify": {
     "command": "npm run build --workspaces && npm run lint -w apps/frontend && npm run test:integration:isolated",
     "exit": 0,
     "stderr_tail": "[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\n Container threads-mongodb Running \n Container threads-mongodb Waiting \n Container threads-mongodb Healthy \n(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:\n  - `__dirname` (vitest.config.ts:15:25). Use `import.meta.dirname` instead\nSet `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.",
-    "stdout_sha256": "7be5662ee5b24828295850c3bb64fc6fa4a493902db13924207e1e9ebad1234a"
+    "stdout_sha256": "b0e0829d71e0e2b0d08c67ae746828ecaff6fa7529c247610be4662ea2c46603"
   }
 }
