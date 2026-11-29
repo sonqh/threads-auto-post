@@ -13,5 +13,5 @@
 
 ## 2. Content draft MVP
 
-- [ ] 2.1 Add a bounded suggestion API with an injectable provider. Validate the brief, language, and generated text. Cover timeouts, invalid output, and the absence of draft and publishing writes. [REQ-DRAFT-001] Verify: `npm run build -w apps/backend && npm run test:integration:isolated`
+- [x] 2.1 Add a bounded suggestion API with an injectable provider. Validate the brief, language, and generated text. Cover timeouts, invalid output, and the absence of draft and publishing writes. [REQ-DRAFT-001] Verify: `npm run build -w apps/backend && npm run test:integration:isolated`
 - [ ] 2.2 Add generation, review, and explicit save to the existing editor. Exercise generate, edit, save, and provider failure in the browser with a fake response. [REQ-DRAFT-001] Verify: `npm run build -w apps/frontend && npm run lint -w apps/frontend`

@@ -13,6 +13,8 @@ import credentialsRouter from "./routes/credentials.js";
 import { accountsRouter } from "./routes/accounts.js";
 import excelRouter from "./routes/excel.js";
 import postsRouter from "./routes/posts.js";
+import { contentRouter } from "./routes/content.js";
+import { configuredSuggestionProvider, ContentSuggestionService } from "./services/ContentSuggestionService.js";
 
 const app = express();
 const PORT = appConfig.server.port;
@@ -30,6 +32,7 @@ app.use((req, _res, next) => {
 
 // Routes
 app.use("/api/posts", postsRouter);
+app.use("/api/content", contentRouter(new ContentSuggestionService(configuredSuggestionProvider())));
 app.use("/api/excel", excelRouter);
 app.use("/api/credentials", credentialsRouter);
 app.use("/api/accounts", accountsRouter);
