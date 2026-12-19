@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "turbo run dev",
     "dev:frontend": "cd apps/frontend && npm run dev",
+    "dev:mock": "npm run dev --workspace=@thread-auto-post/frontend -- --config vite.mock.config.ts",
     "dev:backend": "cd apps/backend && npm run dev",
     "dev:worker": "cd apps/backend && npm run worker",
     "build": "turbo run build",
