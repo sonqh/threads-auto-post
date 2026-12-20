@@ -1,6 +1,7 @@
 FROM docker.io/library/node:24-alpine AS builder
 
 WORKDIR /app
+COPY shared ./shared
 
 # Copy package files (root and workspace)
 COPY package.json package-lock.json tsconfig.json ./

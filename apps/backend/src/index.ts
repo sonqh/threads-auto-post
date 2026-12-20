@@ -7,6 +7,7 @@ import { log, logger } from "./config/logger.js";
 import credentialsRouter from "./routes/credentials.js";
 import { accountsRouter } from "./routes/accounts.js";
 import excelRouter from "./routes/excel.js";
+import { deskRouter } from "./routes/desk.js";
 import postsRouter from "./routes/posts.js";
 import { contentRouter } from "./routes/content.js";
 import { configuredSuggestionProvider, ContentSuggestionService } from "./services/ContentSuggestionService.js";
@@ -27,6 +28,7 @@ app.use((req, _res, next) => {
 });
 
 // Routes
+if (process.env.STUDIO_TRUSTED_OPERATOR === "true") app.use("/api/desk", deskRouter);
 app.use("/api/posts", postsRouter);
 app.use("/api/content", contentRouter(new ContentSuggestionService(configuredSuggestionProvider())));
 app.use("/api/excel", excelRouter);

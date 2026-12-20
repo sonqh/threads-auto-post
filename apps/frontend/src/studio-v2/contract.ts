@@ -1,6 +1,7 @@
 import type { Post } from "../types.ts";
 
-export type Folder = "ALL" | "ATTENTION" | "PUBLISHING" | "DRAFT" | "SCHEDULED" | "PUBLISHED";
+import type { Folder } from "../../../../shared/desk";
+export type { Folder };
 export type Command = "publish" | "retry" | "reply";
 export type Entry = Post & {
   publishedAt?: string;

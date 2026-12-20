@@ -1,0 +1,40 @@
+{
+  "at": "2026-12-20T10:13:45.973Z",
+  "bundle_chars": 7369,
+  "diff": [
+    "apps/backend/Containerfile",
+    "apps/backend/src/index.ts",
+    "apps/backend/src/models/Post.ts",
+    "apps/backend/src/routes/desk.ts",
+    "apps/backend/src/services/DeskQuery.ts",
+    "apps/backend/tests/studio/desk.studio.ts",
+    "apps/frontend/Dockerfile",
+    "apps/frontend/src/studio-v2/contract.ts",
+    "shared/desk.d.ts"
+  ],
+  "files": {
+    "apps/backend/Containerfile": "d4fcbc571c05c835f7d28d1a4684120ab5063742796f54b8c77285090f4c561c",
+    "apps/backend/src/index.ts": "36255b2eec963b976a9764f1bebf833693263b33d783be833c19f509800dc22a",
+    "apps/backend/src/models/Post.ts": "d4b894e7b37a3cfc36126411e14b7803770228684c7e05029366e25ff2092db4",
+    "apps/backend/src/routes/desk.ts": "a046f724964facc61ccdef92141d1250d6394d0f72ab475d47499f44aeafb5b8",
+    "apps/backend/src/services/DeskQuery.ts": "652360635df0d9a30abffc41f0bd8f549abb0669ce198b6dc0057504282b9ff0",
+    "apps/backend/tests/studio/desk.studio.ts": "ff767d13d219537e5da4bec5bce15e3fdd8504e5de0b28574909873621c38ad4",
+    "apps/frontend/Dockerfile": "79f2aace8b6d9f4c5d78d67464d6be80d4f83e7f308d7368d47b1f15b79298b4",
+    "apps/frontend/src/studio-v2/contract.ts": "7317843013576ce554fad7a06bdbb33d400a3845ba3578201a282203764b731f",
+    "shared/desk.d.ts": "0df8d394d2c124c0da2a5943bab1f83f3e9d16a96aaeb98e6223d9d35005d71c"
+  },
+  "kind": "command",
+  "reqs": [
+    "REQ-DESK-001",
+    "REQ-PUSH-004"
+  ],
+  "started_at": "2026-12-20T10:11:11.936Z",
+  "task": "deliver-studio-without-polling/1.2",
+  "tool_version": "0.8.0",
+  "verify": {
+    "command": "npm run build --workspaces && npm run test:studio:isolated",
+    "exit": 0,
+    "stderr_tail": "[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.",
+    "stdout_sha256": "f07a88c6dfa3f4746f60c96a20f1589ba7b3f200d041a97351771dfd8472349e"
+  }
+}
