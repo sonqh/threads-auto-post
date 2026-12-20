@@ -1,3 +1,4 @@
+import { afterDeskCommit } from "./deskTransaction.js";
 import { isObjectIdOrHexString } from "mongoose";
 import {
   Post,
@@ -216,7 +217,7 @@ export class PostService {
     // 🐛 BUG FIX #2: Properly await event handler to ensure scheduler updates before returning
     if (process.env.USE_EVENT_DRIVEN_SCHEDULER === "true") {
       try {
-        await eventDrivenScheduler.onPostScheduled(postId, config.scheduledAt);
+        await afterDeskCommit(() => eventDrivenScheduler.onPostScheduled(postId, config.scheduledAt));
       } catch {
         log.warn("Scheduler notification failed after scheduling", { postId });
         // Log but don't throw - post is already saved
@@ -322,7 +323,7 @@ export class PostService {
     if (!post) throw new Error("Post is not scheduled");
 
     if (process.env.USE_EVENT_DRIVEN_SCHEDULER === "true") {
-      await eventDrivenScheduler.onPostCancelled(postId);
+      await afterDeskCommit(() => eventDrivenScheduler.onPostCancelled(postId));
     }
     return post;
   }
@@ -366,7 +367,7 @@ export class PostService {
     if (!updated) return "conflict";
 
     if (scheduledAt && process.env.USE_EVENT_DRIVEN_SCHEDULER === "true") {
-      await eventDrivenScheduler.onPostScheduled(postId, scheduledAt);
+      await afterDeskCommit(() => eventDrivenScheduler.onPostScheduled(postId, scheduledAt));
     }
     return updated;
   }

@@ -1,3 +1,4 @@
+import { afterDeskCommit } from "./deskTransaction.js";
 import { randomUUID } from "node:crypto";
 import { isAxiosError } from "axios";
 import { ThreadsAdapter } from "../adapters/ThreadsAdapter.js";
@@ -112,7 +113,7 @@ export class PublishingService {
     }
     if (execution.state === "QUEUED" && !execution.queuedAt) {
       if (!await this.reservePost(execution)) throw new Error("The post changed before it could be queued");
-      if (!legacy) await this.tryEnqueue(execution);
+      if (!legacy) await afterDeskCommit(() => this.tryEnqueue(execution));
     }
     return execution;
   }
@@ -174,7 +175,7 @@ export class PublishingService {
       });
       return false;
     }
-    await this.tryEnqueue(execution);
+    await afterDeskCommit(() => this.tryEnqueue(execution));
     return true;
   }
 

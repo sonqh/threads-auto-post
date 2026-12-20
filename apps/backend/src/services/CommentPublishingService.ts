@@ -1,3 +1,4 @@
+import { afterDeskCommit } from "./deskTransaction.js";
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { isAxiosError } from "axios";
@@ -16,7 +17,7 @@ type CommentAdapter = Pick<PublishingAdapter, "waitForContainerStatus" | "sendCo
 };
 
 const leaseMs = 15 * 60_000;
-const retryLimit = Math.max(0, Number.parseInt(process.env.COMMENT_MAX_RETRIES ?? "3", 10) || 0) + 1;
+export const retryLimit = Math.max(0, Number.parseInt(process.env.COMMENT_MAX_RETRIES ?? "3", 10) || 0) + 1;
 
 async function enqueueComment(execution: PublishingExecutionData) {
   requirePublishingQueueReady();
@@ -78,7 +79,7 @@ export class CommentPublishingService {
     );
     if (!execution) return false;
     await this.syncPost(execution);
-    await this.tryQueue(execution);
+    await afterDeskCommit(() => this.tryQueue(execution));
     return true;
   }
 

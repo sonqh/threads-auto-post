@@ -1,3 +1,5 @@
+import { deskCommand, record } from "../services/DeskCommand.js";
+import { parseSchedule } from "./parseSchedule.js";
 import { Router, type ErrorRequestHandler } from "express";
 import { DeskError, deskCalendar, deskDetail, deskParams, deskScope, listDesk } from "../services/DeskQuery.js";
 
@@ -16,6 +18,17 @@ deskRouter.get("/calendar", async (req, res) => {
 deskRouter.get("/:id", async (req, res) => {
   const params = deskParams(req.query, ["accountId"]);
   res.json(await deskDetail(await deskScope(operator(), params.accountId), req.params.id));
+});
+deskRouter.post("/:id/actions", async (req, res) => {
+  const body: unknown = req.body;
+  let schedule;
+  if (record(body) && body.action === "schedule") {
+    if (!record(body.schedule)) throw new DeskError(400, "Missing schedule");
+    try { schedule = parseSchedule(body.schedule); }
+    catch { throw new DeskError(400, "Invalid schedule"); }
+  }
+  const result = await deskCommand(operator(), req.params.id, body, schedule);
+  res.status("accepted" in result ? 202 : 200).json(result);
 });
 const handleError: ErrorRequestHandler = (err: unknown, _req, res, _next) => {
   if (err instanceof DeskError) res.status(err.status).json({ error: err.message });

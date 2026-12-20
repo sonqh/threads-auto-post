@@ -6,7 +6,7 @@ Implement in order. The first task in each group depends on the previous group. 
 
 - [x] 1.1 Add a disposable replica-set and Redis test profile with a fake Threads adapter, topology and cleanup guards, and a root test:studio:isolated script. Prove real stream delivery, recovery after cursor loss, rejection of standalone targets and no live outbound sends. Keep test:integration:isolated intact. [REQ-WAKE-004] [REQ-PUSH-003] Verify: `npm run build -w apps/backend && npm run test:studio:isolated`
 - [x] 1.2 Define the shared DTOs and implement scoped list, detail and calendar queries with input validation, stable cursors, projections, counts, indexes and query-plan assertions. Cover older rows, tied dates, account isolation, timezone boundaries and invalid requests. [REQ-DESK-001] [REQ-PUSH-004] Verify: `npm run build --workspaces && npm run test:studio:isolated`
-- [ ] 1.3 Add atomic revisions to all relevant writers and conditional desk commands to the existing services. Verify competing tabs, execution/account binding, stale writes, ambiguous requests, independent reply eligibility and classic compatibility. [REQ-DESK-002] [REQ-DESK-003] Verify: `npm run build -w apps/backend && npm run test:studio:isolated && npm run test:integration:isolated`
+- [x] 1.3 Add atomic revisions to all relevant writers and conditional desk commands to the existing services. Verify competing tabs, execution/account binding, stale writes, ambiguous requests, independent reply eligibility and classic compatibility. [REQ-DESK-002] [REQ-DESK-003] Verify: `npm run build -w apps/backend && npm run test:studio:isolated && npm run test:integration:isolated`
 
 ## 2. Deliver changes and wake work reliably
 

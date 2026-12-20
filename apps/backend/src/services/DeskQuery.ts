@@ -1,3 +1,4 @@
+import { allowedActions } from "./deskActions.js";
 import { createHash } from "node:crypto";
 import { Types, type FilterQuery } from "mongoose";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
@@ -177,7 +178,7 @@ export async function deskDetail(scope: DeskScope, id: string): Promise<DeskDeta
     _id: { $in: [p.publishingExecutionId, p.latestPublishedExecutionId].filter(Boolean) },
   }, "accountId state dispatchAttempt occurrenceAt queuedAt platformPostId commentState commentAttempts").lean();
   const config = p.scheduleConfig;
-  return {
+  const detail: DeskDetail = {
     ...summary(p), content: p.content, comment: p.comment, topic: p.topic, imageUrls: p.imageUrls ?? [], videoUrl: p.videoUrl,
     scheduleConfig: config?.scheduledAt ? { ...config, scheduledAt: config.scheduledAt.toISOString(), endDate: config.endDate?.toISOString() } : undefined,
     current: attempt(executions.find(e => e._id === p.publishingExecutionId)),
@@ -186,4 +187,7 @@ export async function deskDetail(scope: DeskScope, id: string): Promise<DeskDeta
     commentError: p.commentStatus === "FAILED" ? "Reply delivery failed" : undefined,
     allowedActions: [],
   };
+  const active = scope.credentials.some(c => c._id.equals(detail.threadsAccountId) && c.status === "ACTIVE");
+  if (!p.publishingExecutionId || detail.current) detail.allowedActions = allowedActions(detail, active);
+  return detail;
 }
