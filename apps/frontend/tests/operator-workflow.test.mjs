@@ -50,6 +50,10 @@ async function operatorPage(t, state = {}) {
       writes.push({ pathname, data });
       return route.fulfill({ status: 201, json: { ...drafts[0], ...data } });
     }
+    if (pathname.endsWith("/publish") || pathname.endsWith("/retry-comment")) {
+      writes.push({ pathname, data: request.postDataJSON() });
+      return route.fulfill({ status: 202, json: { accepted: true, success: true, executionId: "run-a" } });
+    }
     if (pathname.endsWith("/schedule")) {
       writes.push({ pathname, data: request.postDataJSON() });
       return route.fulfill({ json: { ...drafts[0], status: "SCHEDULED" } });
@@ -189,6 +193,7 @@ test("Excel review sends only accepted rows as draft imports", async (t) => {
   assert.match(writes[0].data, /name="rows"\r\n\r\n\[2\]/);
 });
 
+// Covers: REQ-POST-001, SCN-POST-001-1
 // Covers: REQ-DRAFT-001, SCN-DRAFT-001-1, SCN-DRAFT-001-2, SCN-DRAFT-001-3
 test("suggestions preserve existing work and save only the final draft", async (t) => {
   const suggestions = [];
@@ -225,4 +230,37 @@ test("suggestions preserve existing work and save only the final draft", async (
   assert.equal(writes[0].data.content, "Chia sẻ một ý tưởng mới hôm nay.");
   assert.equal(writes[0].data.threadsAccountId, "b");
   assert.equal(writes[0].data.comment, "Original reply");
+});
+
+// Covers: REQ-PUB-001
+test("publish requests keep the chosen account and report acceptance as queued", async t => {
+  const { page, writes } = await operatorPage(t);
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "Publish now" }).first().click();
+  await page.getByText("Queued for Harbor. Follow progress in Posts.").waitFor();
+  assert.deepEqual(writes, [{ pathname: "/api/posts/draft-a/publish", data: { accountId: "a" } }]);
+});
+
+// Covers: REQ-PUB-002, SCN-PUB-002-2
+test("a failed comment keeps the published ID visible and retries only the reply", async t => {
+  const post = { ...drafts[0], status: "PUBLISHED", threadsPostId: "live-a",
+    latestPublishedExecutionId: "run-a", commentStatus: "FAILED", commentError: "Timeout" };
+  const { page, writes } = await operatorPage(t, { drafts: [post] });
+  await page.getByText("Threads ID: live-a").waitFor();
+  await page.getByText("Comment failed: Timeout").waitFor();
+  await page.getByRole("button", { name: "Retry Comment" }).click();
+  await page.getByText("Comment retry queued.").waitFor();
+  assert.deepEqual(writes.map(w => w.pathname), ["/api/posts/draft-a/retry-comment"]);
+  await page.getByText("Threads ID: live-a").waitFor();
+});
+
+// Covers: REQ-POST-003, REQ-PUB-001
+test("operators cannot retry a known platform post or an uncertain send", async t => {
+  const { page } = await operatorPage(t, { drafts: [
+    { ...drafts[0], status: "FAILED", threadsPostId: "live-a" },
+    { ...drafts[0], _id: "review", status: "FAILED", publishingNeedsReview: true },
+  ] });
+  await page.getByText("Threads ID: live-a").waitFor();
+  await page.getByText("Verify on Threads").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Retry publishing" }).count(), 0);
 });

@@ -16,7 +16,7 @@
     "test:integration:isolated": "bash scripts/test-integration-isolated.sh"
   },
   "devDependencies": {
-    "spec-ctx": "0.6.0",
+    "spec-ctx": "0.8.0",
     "turbo": "^2.3.3"
   },
   "workspaces": [
