@@ -53,7 +53,7 @@ export function seed(origin: string) {
     commentStatus: "FAILED", commentError: "Comment request timed out",
   });
   add("Ba lỗi mình gặp khi chuyển từ JavaScript sang TypeScript.", {
-    status: "FAILED", error: "Rate limit reached. Try again later.",
+    status: "FAILED", publishingExecutionId: "preview-retry", error: "Rate limit reached. Try again later.",
   });
   add("Checklist trước khi release cuối tuần.", {
     status: "FAILED", publishingNeedsReview: true, error: "Publish result unknown. Verify on Threads.",

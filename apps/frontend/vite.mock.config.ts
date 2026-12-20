@@ -13,9 +13,10 @@ export default defineConfig({
       server.middlewares.use("/api", mockApi());
     },
     transformIndexHtml(html, context) {
-      if (context.originalUrl?.split("?")[0] === "/studio") {
-        return html.replace("/src/main.tsx", "/src/studio/main.tsx")
-          .replace("thread-auto-post", "Threads Studio · Mock");
+      const path = context.originalUrl?.split("?")[0];
+      if (path === "/studio" || path === "/studio-v2") {
+        return html.replace("/src/main.tsx", `/src${path}/main.tsx`)
+          .replace("thread-auto-post", path === "/studio" ? "Threads Studio · Mock" : "Threads Studio v2 · Mock");
       }
       return html.replace("<title>", "<title>[Mock] ");
     },

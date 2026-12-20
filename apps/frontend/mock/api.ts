@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Connect } from "vite";
 import type { ScheduleConfig } from "../src/types.ts";
 import { seed, type MockPost } from "./fixtures.ts";
+import { deskPage, submit } from "./desk.ts";
 import { monitor } from "./monitoring.ts";
 
 export function mockApi(): Connect.NextHandleFunction {
@@ -18,6 +19,7 @@ export function mockApi(): Connect.NextHandleFunction {
     };
     const unsupported = () => send({ error: "This action is unavailable in mock mode." }, 501);
     const limit = Number(searchParams.get("limit") ?? 50);
+    if (route === "GET /desk") return send(deskPage(store, searchParams));
     if (route === "GET /credentials") return send(accounts);
     if (route === "GET /posts") {
       const account = searchParams.get("accountId");
@@ -52,6 +54,11 @@ export function mockApi(): Connect.NextHandleFunction {
       return send({ error: "Invalid mock payload" }, 400);
     }
 
+    const command = /^POST \/desk\/([^/]+)\/(publish|retry|reply)$/.exec(route);
+    if (command) {
+      const result = submit(store, command[1], command[2], body.updatedAt?.toString());
+      return result ? send(result, 202) : send({ error: "Post changed. Refresh before retrying." }, 409);
+    }
     const updatedAt = new Date().toISOString();
     if (route === "POST /content/suggestions") {
       return send({ text: `[Mock] ${body.brief}\n\nBạn đã thử cách nào? Chia sẻ nhé!` });
