@@ -1,0 +1,34 @@
+{
+  "at": "2026-12-20T10:10:43.285Z",
+  "bundle_chars": 7460,
+  "diff": [
+    "apps/backend/src/config/eventSource.ts",
+    "apps/backend/tests/studio/baseline.studio.ts",
+    "apps/backend/tests/studio/setup.ts",
+    "apps/backend/vitest.studio.ts",
+    "package.json",
+    "scripts/test-studio-isolated.sh"
+  ],
+  "files": {
+    "apps/backend/src/config/eventSource.ts": "79277d912124fee9e2dea3b3909d6c9f2bb8f3c02ee1269de1c1fa327324f326",
+    "apps/backend/tests/studio/baseline.studio.ts": "8d59de96cfaadf358b78b5bd47ab6861b0a2ba86291c386695cca07147bacc2f",
+    "apps/backend/tests/studio/setup.ts": "22e184faff98d87e2cbc3069277c69fee64c5e5fd283dc830c83bc609ce77e4f",
+    "apps/backend/vitest.studio.ts": "67e5ca4a68cfa380e75386f8596e79764b32a270256589b1322ced951a8fdd34",
+    "package.json": "39ff14e76ec29876d0ae256ad74e42d87a4b9652d22a4db0c9b3e280778d53c5",
+    "scripts/test-studio-isolated.sh": "752579ecabf73052deccb6993043baa3874aa733d180a10167da654818253862"
+  },
+  "kind": "command",
+  "reqs": [
+    "REQ-WAKE-004",
+    "REQ-PUSH-003"
+  ],
+  "started_at": "2026-12-20T10:08:58.112Z",
+  "task": "deliver-studio-without-polling/1.1",
+  "tool_version": "0.8.0",
+  "verify": {
+    "command": "npm run build -w apps/backend && npm run test:studio:isolated",
+    "exit": 0,
+    "stderr_tail": "",
+    "stdout_sha256": "a0bb6e2bcb711d8ac2763da28a6e279f1bda45f63a33e79723cc1730b88230b8"
+  }
+}

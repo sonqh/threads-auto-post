@@ -23,7 +23,10 @@
     "asked_at": "2026-12-20T07:45:04.001Z",
     "task": "deliver-studio-without-polling",
     "text": "plan ready for deliver-studio-without-polling. Approve to start the tasks?",
-    "status": "open",
-    "stage": "plan"
+    "status": "resolved",
+    "stage": "plan",
+    "verdict": "approved",
+    "answer": "Son approved the plan and requested baseline-first implementation with one local commit per completed task.",
+    "resolved_at": "2026-12-20T10:08:52.088Z"
   }
 ]
