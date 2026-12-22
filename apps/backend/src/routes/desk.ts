@@ -1,10 +1,12 @@
 import { deskCommand, record } from "../services/DeskCommand.js";
 import { parseSchedule } from "./parseSchedule.js";
 import { Router, type ErrorRequestHandler } from "express";
+import { WorkCoordinator } from "../services/WorkCoordinator.js";
 import { DeskError, deskCalendar, deskDetail, deskParams, deskScope, listDesk } from "../services/DeskQuery.js";
 
 // REQ-DESK-001. Mount only in the explicitly trusted operator workspace.
 export const deskRouter = Router();
+const repairs = new WorkCoordinator();
 export const operator = () => process.env.ADMIN_USER_ID || "admin";
 
 deskRouter.get("/", async (req, res) => {
@@ -18,6 +20,15 @@ deskRouter.get("/calendar", async (req, res) => {
 deskRouter.get("/:id", async (req, res) => {
   const params = deskParams(req.query, ["accountId"]);
   res.json(await deskDetail(await deskScope(operator(), params.accountId), req.params.id));
+});
+// Preview or run the worker's reconciliation for one account. REQ-PUSH-005
+deskRouter.post("/repair", async (req, res) => {
+  const body: unknown = req.body;
+  if (!record(body) || typeof body.accountId !== "string" || typeof body.dryRun !== "boolean") {
+    throw new DeskError(400, "Choose an account and a mode");
+  }
+  await deskScope(operator(), body.accountId);
+  res.json({ dryRun: body.dryRun, counts: await repairs.repair(body.accountId, body.dryRun) });
 });
 deskRouter.post("/:id/actions", async (req, res) => {
   const body: unknown = req.body;

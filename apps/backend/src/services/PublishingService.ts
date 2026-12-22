@@ -27,7 +27,8 @@ export interface PublishingAdapter {
 }
 
 type AdapterFactory = (accountId?: string) => Promise<PublishingAdapter>;
-type Enqueue = (execution: PublishingExecutionData) => Promise<void>;
+// False means that a live job already exists for the execution.
+type Enqueue = (execution: PublishingExecutionData) => Promise<boolean | void>;
 type FailureReason = "account_unavailable" | "container_preparation_failed" | "container_rejected"
   | "container_id_missing" | "published_id_missing" | "send_unconfirmed";
 
@@ -50,13 +51,13 @@ export async function threadsAdapterForAccount(accountId?: string): Promise<Thre
   return new ThreadsAdapter(credential.threadsUserId, token);
 }
 
-async function enqueueExecution(execution: PublishingExecutionData): Promise<void> {
+async function enqueueExecution(execution: PublishingExecutionData): Promise<boolean> {
   requirePublishingQueueReady();
   const id = publishingJobId(execution._id);
   const existing = await postQueue.getJob(id);
   if (existing) {
     const state = await existing.getState();
-    if (state !== "failed" && state !== "completed") return;
+    if (state !== "failed" && state !== "completed") return false;
     await existing.remove();
   }
   const delay = Math.max(0, (execution.occurrenceAt?.getTime() ?? Date.now()) - Date.now());
@@ -65,6 +66,7 @@ async function enqueueExecution(execution: PublishingExecutionData): Promise<voi
     delay,
     ...(execution.backoffMs && { backoff: { type: "exponential", delay: execution.backoffMs } }),
   });
+  return true;
 }
 
 function message(error: unknown, fallback: string): string {
@@ -113,7 +115,7 @@ export class PublishingService {
     }
     if (execution.state === "QUEUED" && !execution.queuedAt) {
       if (!await this.reservePost(execution)) throw new Error("The post changed before it could be queued");
-      if (!legacy) await afterDeskCommit(() => this.tryEnqueue(execution));
+      if (!legacy) await afterDeskCommit(async () => { await this.tryEnqueue(execution); });
     }
     return execution;
   }
@@ -175,7 +177,7 @@ export class PublishingService {
       });
       return false;
     }
-    await afterDeskCommit(() => this.tryEnqueue(execution));
+    await afterDeskCommit(async () => { await this.tryEnqueue(execution); });
     return true;
   }
 
@@ -205,34 +207,42 @@ export class PublishingService {
         { state: "RUNNING", leaseUntil: { $lte: now } },
       ],
     }).sort({ queuedAt: 1 }).limit(50);
-    await Promise.all(pending.map(async (execution) => {
-      if (await this.reservePost(execution)) await this.tryEnqueue(execution);
-      else await PublishingExecution.updateOne(
-        { _id: execution._id, state: execution.state, leaseId: execution.leaseId ?? null },
-        { $set: { state: "CANCELLED", finishedAt: now }, $unset: { leaseId: 1, leaseUntil: 1 } },
-      );
-    }));
+    await Promise.all(pending.map((execution) => this.resume(execution)));
     const unprojected = await PublishingExecution.find({
       state: { $in: ["SUCCEEDED", "FAILED", "REVIEW"] }, projectedAt: null,
     }).sort({ finishedAt: 1 }).limit(50);
     await Promise.all(unprojected.map((execution) => this.project(execution)));
   }
 
-  private async tryEnqueue(execution: PublishingExecutionData): Promise<void> {
+  // REQ-WAKE-002. Restore the queue job of an accepted execution. The claim in process() decides who sends.
+  async resume(execution: PublishingExecutionData): Promise<boolean> {
+    if (await this.reservePost(execution)) return this.tryEnqueue(execution);
+    await PublishingExecution.updateOne(
+      { _id: execution._id, state: execution.state, leaseId: execution.leaseId ?? null },
+      { $set: { state: "CANCELLED", finishedAt: new Date() }, $unset: { leaseId: 1, leaseUntil: 1 } },
+    );
+    return true;
+  }
+
+  private async tryEnqueue(execution: PublishingExecutionData): Promise<boolean> {
     let timer: NodeJS.Timeout | undefined;
     try {
-      await Promise.race([
+      const added = await Promise.race([
         this.enqueue(execution),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error("Queue unavailable")), 1_500);
         }),
       ]);
-      await PublishingExecution.updateOne({ _id: execution._id }, { $set: { queuedAt: new Date() } });
+      if (added !== false || !execution.queuedAt) {
+        await PublishingExecution.updateOne({ _id: execution._id }, { $set: { queuedAt: new Date() } });
+      }
+      return true;
     } catch (error: unknown) {
       log.debug("Publishing enqueue deferred", {
         executionId: execution._id,
         error: message(error, "Could not enqueue publishing job"),
       });
+      return false;
     } finally {
       clearTimeout(timer);
     }
@@ -368,7 +378,7 @@ export class PublishingService {
     return finished;
   }
 
-  private async project(execution: PublishingExecutionData): Promise<void> {
+  async project(execution: PublishingExecutionData): Promise<void> {
     const selector = {
       _id: execution.postId,
       publishingDispatchId: execution._id,

@@ -1,0 +1,47 @@
+{
+  "at": "2026-12-22T13:54:53.193Z",
+  "bundle_chars": 7874,
+  "diff": [
+    "apps/backend/src/models/PublishingExecution.ts",
+    "apps/backend/src/routes/desk.ts",
+    "apps/backend/src/services/ChangeSource.ts",
+    "apps/backend/src/services/CommentPublishingService.ts",
+    "apps/backend/src/services/MonitoringService.ts",
+    "apps/backend/src/services/PublishingService.ts",
+    "apps/backend/src/services/WorkCoordinator.ts",
+    "apps/backend/src/services/queueLifecycle.ts",
+    "apps/backend/src/worker.ts",
+    "apps/backend/tests/studio/recovery.studio.ts",
+    "scripts/test-integration-isolated.sh",
+    "scripts/test-studio-isolated.sh"
+  ],
+  "files": {
+    "apps/backend/src/models/PublishingExecution.ts": "19407227721bc4230bcea1dbe7c6fef7aba70279a1b7617d2b8ade1ec941ce44",
+    "apps/backend/src/routes/desk.ts": "0c3bd3bd77f76c6f44e11a8a51523ad342e5fd8e41d553623e6a5611d9e57704",
+    "apps/backend/src/services/ChangeSource.ts": "4c3f63efd805e8b2c5d7a6a20460f74b4236de039cc78f43a48660faf0e0c06e",
+    "apps/backend/src/services/CommentPublishingService.ts": "40bb4ae83923b21d7b8d352a4bacc7f94d35e686ee3c0ca3b3f97c63670a7a73",
+    "apps/backend/src/services/MonitoringService.ts": "43ecc2f500587dc4da5912d088ff278d776a4237b3967a0befdc66ce30b14816",
+    "apps/backend/src/services/PublishingService.ts": "e22ae099d2271a8f83ceeac6e1b7c0065ef28435a66e4888c8746d1762acdbac",
+    "apps/backend/src/services/WorkCoordinator.ts": "568e69e45c8c8aef66fbe2246779419da34e884867fd982c5ba4349bb0729de8",
+    "apps/backend/src/services/queueLifecycle.ts": "aebbdcc0430de0d15cf97b9fa631d249ffa3bc1f1a08ca3d3ea5e4876f1b362a",
+    "apps/backend/src/worker.ts": "85b68dbed8b81f998e7892135279e48648adda319a184eb1104fedbef36e07a2",
+    "apps/backend/tests/studio/recovery.studio.ts": "e53ce76020d0f9ff33c32fe4391bb122b3b9bed2b25ce8d482ff0982386ee4b9",
+    "scripts/test-integration-isolated.sh": "feb91bedad71c6c41d06847125a1220d5d39c3a3578e470912d1cd1174376539",
+    "scripts/test-studio-isolated.sh": "732828db826be8ba37a2f5487987e62ba8a73ab18c7a581cb1e0422b368539c8"
+  },
+  "kind": "command",
+  "reqs": [
+    "REQ-WAKE-002",
+    "REQ-PUSH-005",
+    "REQ-WAKE-001"
+  ],
+  "started_at": "2026-12-22T13:53:10.081Z",
+  "task": "deliver-studio-without-polling/2.3",
+  "tool_version": "0.8.0",
+  "verify": {
+    "command": "npm run build -w apps/backend && npm run test:studio:isolated && npm run test:integration:isolated",
+    "exit": 0,
+    "stderr_tail": "",
+    "stdout_sha256": "c0a44607bc2b117ae7b31bf578882d49aabae404d26b57a6c936fc84ec63dae0"
+  }
+}

@@ -1,7 +1,9 @@
-import type { FilterQuery, Model } from "mongoose";
+import { Types, type FilterQuery, type Model } from "mongoose";
 import { log } from "../config/logger.js";
 import { Post, PostStatus, type IPost } from "../models/Post.js";
+import { PublishingExecution, type PublishingExecutionData } from "../models/PublishingExecution.js";
 import type { Change, ChangeListener } from "./ChangeSource.js";
+import { commentPublishingService, retryLimit, type CommentPublishingService } from "./CommentPublishingService.js";
 import { publishingService, type PublishingService } from "./PublishingService.js";
 
 const pageSize = 50;
@@ -17,6 +19,11 @@ interface Lane<T> {
   model: Model<T>;
   field: string;
   filter: FilterQuery<T>;
+  // Time for the process that wrote the row to finish the step itself.
+  graceMs?: number;
+  // An audit also selects rows whose job should exist, because Redis can lose a job without a signal.
+  audit?: FilterQuery<T>;
+  // False or an error means that the row still needs work.
   run(row: T): Promise<unknown>;
 }
 interface Row { _id: unknown; updatedAt?: Date }
@@ -27,6 +34,15 @@ export interface CoordinatorOptions {
   // Observation reports the work that is due and never reserves, queues or changes it.
   observe?: (lane: string, id: string) => void;
   publishing?: PublishingService;
+  replies?: CommentPublishingService;
+  sweepMs?: number;
+}
+
+interface PassOptions {
+  audit?: boolean;
+  accountId?: string;
+  isCurrent?: () => boolean;
+  visit(lane: Lane<Row>, row: Row): Promise<unknown>;
 }
 
 // REQ-WAKE-001. MongoDB holds every deadline. This class holds one timer for the earliest one.
@@ -37,6 +53,9 @@ export class WorkCoordinator implements ChangeListener {
   private readonly retries = new Map<string, Retry>();
   private readonly dirty = new Set<Source>();
   private timer?: NodeJS.Timeout;
+  private sweepTimer?: NodeJS.Timeout;
+  private auditing = false;
+  private queueAvailable = false;
   private running?: Promise<void>;
   // Changes when the source is lost, so a pass that read old state cannot dispatch or arm a timer.
   private epoch = 0;
@@ -49,7 +68,41 @@ export class WorkCoordinator implements ChangeListener {
       filter: { status: PostStatus.SCHEDULED, publishingExecutionId: null },
       run: (post) => publishing.accept(post, { occurrenceAt: post.scheduledAt, backoffMs: 5000 }),
     };
-    this.lanes = [schedules as unknown as Lane<Row>];
+    const replies = options.replies ?? commentPublishingService;
+    const execution = (
+      name: string, field: keyof PublishingExecutionData | "updatedAt",
+      lane: Pick<Lane<PublishingExecutionData>, "filter" | "run" | "graceMs" | "audit">,
+    ): Lane<PublishingExecutionData> => ({ name, source: "execution", model: PublishingExecution, field, ...lane });
+    // REQ-WAKE-002
+    const recovery = [
+      execution("publish-queue", "updatedAt", {
+        graceMs: 2000, filter: { state: "QUEUED", queuedAt: null }, audit: { state: "QUEUED" },
+        run: (row) => publishing.resume(row),
+      }),
+      execution("publish-lease", "leaseUntil", { filter: { state: "RUNNING" }, run: (row) => publishing.resume(row) }),
+      execution("publish-result", "finishedAt", {
+        graceMs: 5000, filter: { state: { $in: ["SUCCEEDED", "FAILED", "REVIEW"] }, projectedAt: null },
+        run: (row) => publishing.project(row),
+      }),
+      execution("reply-queue", "updatedAt", {
+        graceMs: 2000, filter: { commentState: "PENDING", projectedAt: { $ne: null }, commentQueuedAt: null },
+        audit: { commentState: "PENDING", projectedAt: { $ne: null } },
+        run: (row) => replies.tryQueue(row),
+      }),
+      execution("reply-lease", "commentLeaseUntil", {
+        filter: { commentState: "POSTING" }, run: (row) => replies.tryQueue(row),
+      }),
+      execution("reply-retry", "commentRetryAt", {
+        filter: { commentState: "FAILED", commentAttempts: { $lt: retryLimit } },
+        // False means that a manual retry won. That row is no longer due.
+        run: async (row) => { await replies.retry(row._id); },
+      }),
+      execution("reply-result", "updatedAt", {
+        graceMs: 5000, filter: { commentState: { $in: ["POSTED", "FAILED", "REVIEW"] }, commentProjectedAt: null },
+        run: (row) => replies.syncTerminalState(row),
+      }),
+    ];
+    this.lanes = [schedules, ...recovery] as unknown as Lane<Row>[];
   }
 
   get nextWakeAt() { return this.isLive ? this.earliest() : undefined; }
@@ -57,8 +110,8 @@ export class WorkCoordinator implements ChangeListener {
   live() {
     this.epoch++;
     this.isLive = true;
-    this.retries.clear();
-    this.wake("post", "execution");
+    this.audit();
+    this.sweepLater();
   }
 
   lost() {
@@ -66,11 +119,59 @@ export class WorkCoordinator implements ChangeListener {
     this.isLive = false;
     this.heads.clear();
     this.dirty.clear();
+    this.auditing = false;
     clearTimeout(this.timer);
+    clearTimeout(this.sweepTimer);
   }
 
   change(change: Change) {
-    if (change.kind !== "credential") this.wake(change.kind);
+    if (change.kind !== "credential" && !change.bookkeeping) this.wake(change.kind);
+  }
+
+  // Redis came back, or it reported that a job left the queue without finishing.
+  queueChanged(available: boolean, event?: string) {
+    const recovered = available && !this.queueAvailable;
+    this.queueAvailable = available;
+    if (recovered || event === "stalled" || event === "removed") this.audit();
+  }
+
+  // Compare every accepted request with the queue, and give deferred rows a new set of attempts.
+  private audit() {
+    this.auditing = true;
+    this.retries.clear();
+    this.wake("post", "execution");
+  }
+
+  // The only repeating read. It repairs a loss that no signal reported. SCN-WAKE-002-3
+  private sweepLater() {
+    clearTimeout(this.sweepTimer);
+    const { epoch } = this;
+    this.sweepTimer = setTimeout(() => void (async () => {
+      if (this.queueAvailable) {
+        this.audit();
+        await this.running;
+      }
+      if (epoch === this.epoch) this.sweepLater();
+    })(), this.options.sweepMs ?? 5 * 60_000);
+  }
+
+  // REQ-PUSH-005. An operator can ask for the same reconciliation for one account. It never sends directly.
+  async repair(accountId: string, dryRun: boolean): Promise<Record<string, number>> {
+    const counts: Record<string, number> = {};
+    await this.scan(this.lanes, Date.now(), { audit: true, accountId, visit: async (lane, row) => {
+      counts[lane.name] = (counts[lane.name] ?? 0) + 1;
+      if (dryRun) return;
+      try {
+        if (await lane.run(row) === false) throw new Error("The queue is unavailable");
+      } catch (error: unknown) {
+        counts.deferred = (counts.deferred ?? 0) + 1;
+        log.warn("Repair deferred", {
+          lane: lane.name, id: String(row._id), error: error instanceof Error ? error.message : "Unknown error",
+        });
+      }
+    } });
+    log.info("Delivery repair", { accountId, dryRun, counts });
+    return counts;
   }
 
   async stop() {
@@ -99,49 +200,60 @@ export class WorkCoordinator implements ChangeListener {
         log.error("Work selection failed", { error: error instanceof Error ? error.message : "Unknown error" });
         if (epoch !== this.epoch) continue;
         this.heads.clear();
+        this.auditing = true;
+        this.dirty.clear();
         this.defer("select", "select");
       }
     }
     this.arm();
   }
 
-  // Take one page from each lane in turn, so a large backlog in one lane cannot starve the others.
   private async pass(lanes: Lane<Row>[], epoch: number) {
     const now = Date.now();
     const seen = new Set<string>();
-    let open = lanes.map((lane) => ({ lane, after: undefined as { date: Date; id: unknown } | undefined }));
-    while (open.length) {
-      const more: typeof open = [];
-      for (const cursor of open) {
-        const { lane, after } = cursor;
-        const rows = await lane.model.find({ $and: [lane.filter, {
-          [lane.field]: { $lte: new Date(now), $type: "date" },
-          ...(after && { $or: [
-            { [lane.field]: { $gt: after.date } }, { [lane.field]: after.date, _id: { $gt: after.id } },
-          ] }),
-        }] }).sort({ [lane.field]: 1, _id: 1 }).limit(pageSize);
-        for (let i = 0; i < rows.length; i += concurrency) {
-          if (epoch !== this.epoch) return;
-          await Promise.all(rows.slice(i, i + concurrency).map((row) => this.process(lane, row, seen)));
-        }
-        const last = rows.at(-1);
-        if (last && rows.length === pageSize) {
-          more.push({ lane, after: { date: last.get(lane.field) as Date, id: last._id } });
-        }
-      }
-      open = more;
-    }
+    const isCurrent = () => epoch === this.epoch;
+    const audit = this.auditing && lanes.length === this.lanes.length;
+    if (audit) this.auditing = false;
+    await this.scan(lanes, now, { audit, isCurrent, visit: (lane, row) => this.process(lane, row, seen) });
     for (const lane of lanes) {
-      const next = await lane.model.findOne({ $and: [lane.filter, { [lane.field]: { $gt: new Date(now) } }] })
+      const next = await lane.model.findOne({ $and: [lane.filter, { [lane.field]: { $gt: new Date(now - (lane.graceMs ?? 0)) } }] })
         .sort({ [lane.field]: 1, _id: 1 }).select(lane.field);
-      if (epoch !== this.epoch) return;
-      if (next) this.heads.set(lane.name, (next.get(lane.field) as Date).getTime());
+      if (!isCurrent()) return;
+      if (next) this.heads.set(lane.name, (next.get(lane.field) as Date).getTime() + (lane.graceMs ?? 0));
       else this.heads.delete(lane.name);
     }
     // Forget rows that another writer finished, moved or removed.
     const names = new Set(["select", ...lanes.map((lane) => lane.name)]);
     for (const [key, retry] of this.retries) {
       if (names.has(retry.lane) && !seen.has(key)) this.retries.delete(key);
+    }
+  }
+
+  // Take one page from each lane in turn, so a large backlog in one lane cannot starve the others.
+  private async scan(lanes: Lane<Row>[], now: number, { audit, accountId, isCurrent, visit }: PassOptions) {
+    let open = lanes.map((lane) => ({ lane, after: undefined as { date: Date; id: unknown } | undefined }));
+    while (open.length) {
+      const more: typeof open = [];
+      for (const { lane, after } of open) {
+        const due = new Date(audit ? now : now - (lane.graceMs ?? 0));
+        const rows = await lane.model.find({ $and: [
+          audit && lane.audit ? lane.audit : lane.filter,
+          { [lane.field]: { $lte: due, $type: "date" } },
+          accountId === undefined ? {}
+            : lane.source === "post" ? { threadsAccountId: new Types.ObjectId(accountId) } : { accountId },
+          after ? { $or: [
+            { [lane.field]: { $gt: after.date } }, { [lane.field]: after.date, _id: { $gt: after.id } },
+          ] } : {},
+        ] }).sort({ [lane.field]: 1, _id: 1 }).limit(pageSize);
+        const last = rows.at(-1);
+        const next = last && { date: last.get(lane.field) as Date, id: last._id };
+        for (let i = 0; i < rows.length; i += concurrency) {
+          if (isCurrent?.() === false) return;
+          await Promise.all(rows.slice(i, i + concurrency).map((row) => visit(lane, row)));
+        }
+        if (next && rows.length === pageSize) more.push({ lane, after: next });
+      }
+      open = more;
     }
   }
 
@@ -153,7 +265,7 @@ export class WorkCoordinator implements ChangeListener {
     const retry = this.retries.get(key);
     if (retry && retry.at > Date.now()) return;
     try {
-      await lane.run(row);
+      if (await lane.run(row) === false) throw new Error("The queue did not accept the job");
       this.retries.delete(key);
     } catch (error: unknown) {
       const attempts = this.defer(key, lane.name);

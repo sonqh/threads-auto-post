@@ -8,7 +8,7 @@ if (( $# == 0 )); then
   logs=$(mktemp -d)
   trap 'rm -rf "$logs"' EXIT
   status=0
-  (cd apps/backend && ls tests/*/*.test.ts) | LOGS="$logs" xargs -P 4 -I {} bash -c \
+  (cd apps/backend && ls tests/*/*.test.ts) | LOGS="$logs" xargs -P 6 -I {} bash -c \
     'bash scripts/test-integration-isolated.sh "$1" > "$LOGS/$(basename "$1").log" 2>&1' _ {} || status=1
   cat "$logs"/*.log
   exit "$status"

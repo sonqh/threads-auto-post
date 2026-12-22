@@ -20,13 +20,18 @@ export interface Change {
   accountId?: string;
   postId?: string;
   awaitingQueue: boolean;
+  // The update touched only delivery bookkeeping, so it creates no new work.
+  bookkeeping: boolean;
 }
+
+const bookkeeping = ["queuedAt", "commentQueuedAt", "projectedAt", "commentProjectedAt", "updatedAt"];
 
 interface RawChange {
   operationType: string;
   ns?: { coll?: string };
   documentKey?: { _id?: unknown };
   moved?: boolean;
+  bookkeeping?: boolean;
   doc?: { threadsAccountId?: unknown; accountId?: unknown; postId?: unknown; state?: string; queuedAt?: unknown };
 }
 
@@ -53,6 +58,14 @@ async function openCursor(): Promise<ChangeCursor> {
         { $ne: [{ $type: "$updateDescription.updatedFields.threadsAccountId" }, "missing"] },
         { $in: ["threadsAccountId", { $ifNull: ["$updateDescription.removedFields", []] }] },
       ] },
+      bookkeeping: { $and: [
+        { $eq: ["$operationType", "update"] },
+        { $eq: [{ $size: { $ifNull: ["$updateDescription.removedFields", []] } }, 0] },
+        { $setIsSubset: [
+          { $map: { input: { $objectToArray: { $ifNull: ["$updateDescription.updatedFields", {}] } }, in: "$$this.k" } },
+          bookkeeping,
+        ] },
+      ] },
       "doc.threadsAccountId": "$fullDocument.threadsAccountId", "doc.accountId": "$fullDocument.accountId",
       "doc.postId": "$fullDocument.postId", "doc.state": "$fullDocument.state", "doc.queuedAt": "$fullDocument.queuedAt",
     } },
@@ -69,6 +82,7 @@ function parse(raw: RawChange): Change | undefined {
     id: text(raw.documentKey?._id) ?? "",
     removed: !["insert", "update", "replace"].includes(raw.operationType),
     moved: Boolean(raw.moved),
+    bookkeeping: Boolean(raw.bookkeeping),
     accountId: text(raw.doc?.threadsAccountId ?? raw.doc?.accountId),
     postId: kind === "post" ? text(raw.documentKey?._id) : text(raw.doc?.postId),
     awaitingQueue: kind === "execution" && raw.doc?.state === "QUEUED" && !raw.doc.queuedAt,

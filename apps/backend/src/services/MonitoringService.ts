@@ -31,7 +31,7 @@ export class MonitoringService {
   // REQ-PUB-001, REQ-UX-003
   async getPublishingAttention(now = new Date()) {
     const cutoff = new Date(now.getTime() - 60_000);
-    const [delayed, needsReview] = await Promise.all([
+    const [delayed, needsReview, delayedReplies] = await Promise.all([
       PublishingExecution.aggregate<{ count: number }>([
         { $match: {
           state: "QUEUED", queuedAt: null, updatedAt: { $lte: cutoff },
@@ -42,8 +42,11 @@ export class MonitoringService {
         { $count: "count" },
       ]),
       Post.countDocuments({ $or: [{ publishingNeedsReview: true }, { commentNeedsReview: true }] }),
+      PublishingExecution.countDocuments({
+        commentState: "PENDING", projectedAt: { $ne: null }, commentQueuedAt: null, updatedAt: { $lte: cutoff },
+      }),
     ]);
-    return { delayedEnqueue: delayed[0]?.count ?? 0, needsReview };
+    return { delayedEnqueue: (delayed[0]?.count ?? 0) + delayedReplies, needsReview };
   }
 
   /**

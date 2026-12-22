@@ -9,6 +9,7 @@ import { schedulerService } from "./services/SchedulerService.js";
 import { publishingService } from "./services/PublishingService.js";
 import { commentPublishingService } from "./services/CommentPublishingService.js";
 import { ChangeSource } from "./services/ChangeSource.js";
+import { watchQueue } from "./services/queueLifecycle.js";
 import { WorkCoordinator } from "./services/WorkCoordinator.js";
 
 logger.defaultMeta = { process: "worker" };
@@ -20,6 +21,8 @@ const useEventScheduler = deadlineMode !== "active" && process.env.USE_EVENT_DRI
 const coordinator = new WorkCoordinator(deadlineMode === "observe"
   ? { observe: (lane, id) => log.info("Observed due work", { lane, id }) } : {});
 const changes = new ChangeSource(coordinator);
+const stopWatchingQueue = deadlineMode === "off"
+  ? undefined : watchQueue((available, event) => coordinator.queueChanged(available, event));
 
 interface PublishingJob {
   executionId?: string;
@@ -118,6 +121,7 @@ async function stop() {
   shuttingDown = true;
   clearInterval(recoveryTimer);
   schedulerService.stop();
+  await stopWatchingQueue?.();
   await changes.stop();
   await coordinator.stop();
   await Promise.allSettled([worker.close(), schedulerWorker.close()]);
@@ -135,6 +139,7 @@ async function start() {
   } else if (deadlineMode !== "active") {
     schedulerService.start();
   }
+  if (deadlineMode === "active") return;
   void recover();
   recoveryTimer = setInterval(() => void recover(), 60_000);
 }

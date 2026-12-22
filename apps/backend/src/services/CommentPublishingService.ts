@@ -25,7 +25,7 @@ async function enqueueComment(execution: PublishingExecutionData) {
   const previous = await postQueue.getJob(jobId);
   if (previous) {
     const state = await previous.getState();
-    if (state !== "completed" && state !== "failed") return;
+    if (state !== "completed" && state !== "failed") return false;
     await previous.remove();
   }
   await postQueue.add("publish-comment", {
@@ -35,6 +35,7 @@ async function enqueueComment(execution: PublishingExecutionData) {
   }, {
     jobId, attempts: 1, removeOnComplete: { age: 3600 }, removeOnFail: { age: 86400 },
   });
+  return true;
 }
 
 type SendFailure = { message: string; retryable?: boolean; review?: boolean };
@@ -54,7 +55,7 @@ function failure(error: unknown): SendFailure {
 export class CommentPublishingService {
   constructor(
     private readonly adapterFor: (id?: string) => Promise<CommentAdapter> = threadsAdapterForAccount,
-    private readonly enqueue: (execution: PublishingExecutionData) => Promise<void> = enqueueComment,
+    private readonly enqueue: (execution: PublishingExecutionData) => Promise<boolean | void> = enqueueComment,
     private readonly pause: (ms: number) => Promise<unknown> = wait,
   ) {}
 
@@ -79,7 +80,7 @@ export class CommentPublishingService {
     );
     if (!execution) return false;
     await this.syncPost(execution);
-    await afterDeskCommit(() => this.tryQueue(execution));
+    await afterDeskCommit(async () => { await this.tryQueue(execution); });
     return true;
   }
 
@@ -229,7 +230,7 @@ export class CommentPublishingService {
     }
   }
 
-  private async syncTerminalState(execution: PublishingExecutionData) {
+  async syncTerminalState(execution: PublishingExecutionData) {
     await this.syncPost(execution);
     await PublishingExecution.updateOne({
       _id: execution._id, commentState: execution.commentState, commentAttempts: execution.commentAttempts,
@@ -253,21 +254,26 @@ export class CommentPublishingService {
     });
   }
 
-  private async tryQueue(execution: PublishingExecutionData) {
+  // REQ-WAKE-002. Restore the queue job of an accepted reply. The claim in process() decides who sends.
+  async tryQueue(execution: PublishingExecutionData): Promise<boolean> {
     let timer: NodeJS.Timeout | undefined;
     try {
-      await Promise.race([
+      const added = await Promise.race([
         this.enqueue(execution),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error("Queue unavailable")), 1_500);
         }),
       ]);
-      await PublishingExecution.updateOne({ _id: execution._id }, { $set: { commentQueuedAt: new Date() } });
+      if (added !== false || !execution.commentQueuedAt) {
+        await PublishingExecution.updateOne({ _id: execution._id }, { $set: { commentQueuedAt: new Date() } });
+      }
+      return true;
     } catch (error: unknown) {
       log.debug("Comment enqueue deferred", {
         executionId: execution._id,
         error: failure(error).message,
       });
+      return false;
     } finally {
       clearTimeout(timer);
     }
