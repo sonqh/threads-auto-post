@@ -2,6 +2,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Each file owns its containers, so a full run can take several files at the same time.
+if (( $# == 0 )); then
+  logs=$(mktemp -d)
+  trap 'rm -rf "$logs"' EXIT
+  status=0
+  (cd apps/backend && ls tests/studio/*.studio.ts) | LOGS="$logs" xargs -P 4 -I {} bash -c \
+    'bash scripts/test-studio-isolated.sh "$1" > "$LOGS/$(basename "$1").log" 2>&1' _ {} || status=1
+  cat "$logs"/*.log
+  exit "$status"
+fi
+
 # REQ-WAKE-004: all data is owned by containers created in this invocation.
 mongo=
 redis=

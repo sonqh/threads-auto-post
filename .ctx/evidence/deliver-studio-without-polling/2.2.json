@@ -1,0 +1,32 @@
+{
+  "at": "2026-12-22T13:51:40.328Z",
+  "bundle_chars": 7797,
+  "diff": [
+    "apps/backend/src/services/PublishingService.ts",
+    "apps/backend/src/services/WorkCoordinator.ts",
+    "apps/backend/src/worker.ts",
+    "apps/backend/tests/studio/deadlines.studio.ts",
+    "scripts/test-studio-isolated.sh"
+  ],
+  "files": {
+    "apps/backend/src/services/PublishingService.ts": "79855b827a692ab5b83d836c1e7059647e53b058050242a8e0d1cdd4f0f62f52",
+    "apps/backend/src/services/WorkCoordinator.ts": "2e11ea26f401d8e60a10567a084ef65de9aa5a22e36dc26ccd628ab48c978949",
+    "apps/backend/src/worker.ts": "0edee9d7284a73f42a752d48844f7a06c1c3c8dbb71700bf97057c99491e3a21",
+    "apps/backend/tests/studio/deadlines.studio.ts": "610be72715479ba0d0290454c828d4d33c39cbfd8560345291f03ee047e1c5aa",
+    "scripts/test-studio-isolated.sh": "cdaf94d5e97ee30f3f0a987384e3c54fe3802e491f0684c17e986fe57126f3b2"
+  },
+  "kind": "command",
+  "reqs": [
+    "REQ-WAKE-001",
+    "REQ-PUSH-001"
+  ],
+  "started_at": "2026-12-22T13:49:26.242Z",
+  "task": "deliver-studio-without-polling/2.2",
+  "tool_version": "0.8.0",
+  "verify": {
+    "command": "npm run build -w apps/backend && npm run test:studio:isolated && npm run test:integration:isolated",
+    "exit": 0,
+    "stderr_tail": " Container threads-mongodb Running \n Container threads-mongodb Waiting \n Container threads-mongodb Healthy \n(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:\n  - `__dirname` (vitest.config.ts:15:25). Use `import.meta.dirname` instead\nSet `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.",
+    "stdout_sha256": "40b8d0a5d8a7f4ee163c87b8cd1dc9e61f7c1fe8efbddc3bdcafe5391278432b"
+  }
+}

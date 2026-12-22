@@ -8,10 +8,18 @@ import { eventDrivenScheduler } from "./services/EventDrivenScheduler.js";
 import { schedulerService } from "./services/SchedulerService.js";
 import { publishingService } from "./services/PublishingService.js";
 import { commentPublishingService } from "./services/CommentPublishingService.js";
+import { ChangeSource } from "./services/ChangeSource.js";
+import { WorkCoordinator } from "./services/WorkCoordinator.js";
 
 logger.defaultMeta = { process: "worker" };
 const connection = createRedisConnection();
-const useEventScheduler = process.env.USE_EVENT_DRIVEN_SCHEDULER === "true";
+// REQ-WAKE-001. "observe" logs due work beside the current scheduler. "active" replaces that scheduler.
+const deadlineMode = process.env.DEADLINE_SCHEDULER ?? "off";
+if (!["off", "observe", "active"].includes(deadlineMode)) throw new Error("DEADLINE_SCHEDULER must be off, observe or active");
+const useEventScheduler = deadlineMode !== "active" && process.env.USE_EVENT_DRIVEN_SCHEDULER === "true";
+const coordinator = new WorkCoordinator(deadlineMode === "observe"
+  ? { observe: (lane, id) => log.info("Observed due work", { lane, id }) } : {});
+const changes = new ChangeSource(coordinator);
 
 interface PublishingJob {
   executionId?: string;
@@ -110,6 +118,8 @@ async function stop() {
   shuttingDown = true;
   clearInterval(recoveryTimer);
   schedulerService.stop();
+  await changes.stop();
+  await coordinator.stop();
   await Promise.allSettled([worker.close(), schedulerWorker.close()]);
   await disconnectDatabase();
   await connection.quit();
@@ -118,10 +128,11 @@ async function stop() {
 async function start() {
   await connectDatabase();
   void worker.run().catch((error: unknown) => log.error("Publishing worker stopped", error));
+  if (deadlineMode !== "off") changes.start();
   if (useEventScheduler) {
     await eventDrivenScheduler.initialize();
     void schedulerWorker.run().catch((error: unknown) => log.error("Scheduler worker stopped", error));
-  } else {
+  } else if (deadlineMode !== "active") {
     schedulerService.start();
   }
   void recover();

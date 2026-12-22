@@ -377,7 +377,7 @@ export class PublishingService {
     const post = await Post.findOne(selector);
     if (post) {
       const success = execution.state === "SUCCEEDED";
-      const next = success && execution.occurrenceAt && post.scheduleConfig
+      const next = success && execution.occurrenceAt && post.scheduleConfig?.pattern
         ? nextScheduledOccurrence(post.scheduleConfig, new Date(Math.max(
           execution.occurrenceAt.getTime(), execution.finishedAt?.getTime() ?? Date.now(),
         )))
