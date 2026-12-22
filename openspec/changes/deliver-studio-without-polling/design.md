@@ -58,7 +58,7 @@ Use one shared TypeScript DTO definition for the Express serializer, Vite mock a
 | GET /api/desk/:postId | Scoped detail with post revision, selected account, current execution, most recent confirmed publication and its reply, safe error reason, progress and allowed actions. Include the relevant execution IDs and attempts. |
 | POST /api/desk/:postId/actions | Action, expected revision, accountId, applicable execution ID and schedule or editable fields. Return 200 with updated state for synchronous edits, schedule or cancel. Return 202 with execution ID for accepted publish or retry. A legacy reset returns its actual draft or schedule result. |
 | POST /api/posts | Preserve draft creation and validation. The new editor requires an explicit active account. Never replay an uncertain create automatically. |
-| GET /api/events | Same origin, validated account scope and visible resource interests. Stream versioned ready, invalidate, degraded and reset events. No content or credentials. |
+| GET /api/events | Same origin and validated account scope. The client ignores resources that are not visible. Stream versioned ready, invalidate, degraded and reset events. No content or credentials. Mounted without the Studio flag, because classic screens need it. It reveals less than the classic API. |
 
 Validate enums, IDs, cursor shape, dates, timezone, date range and query length (120 characters). Reject malformed requests with 400, disallowed scope with 403, absent records with 404, stale or ineligible writes with 409, unavailable dependencies with 503 before acceptance. Return a safe reason and request ID. Avoid leaking the existence of inaccessible resources. Never use browser-provided permissions or query tokens.
 

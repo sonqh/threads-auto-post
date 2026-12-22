@@ -8,7 +8,10 @@ redis=
 cleanup() {
   local status=$?
   trap - EXIT
-  for id in "$redis" "$mongo"; do
+  # The proxy test starts nginx itself and labels it with the owner of this run.
+  local proxy
+  proxy=$([[ -n "$mongo" ]] && docker ps -aq --filter "label=studio.owner=${mongo:0:12}") || true
+  for id in $proxy "$redis" "$mongo"; do
     if [[ -n "$id" ]]; then
       docker rm -fv "$id" >/dev/null || status=1
     fi

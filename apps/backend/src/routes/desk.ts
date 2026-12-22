@@ -30,8 +30,8 @@ deskRouter.post("/:id/actions", async (req, res) => {
   const result = await deskCommand(operator(), req.params.id, body, schedule);
   res.status("accepted" in result ? 202 : 200).json(result);
 });
-const handleError: ErrorRequestHandler = (err: unknown, _req, res, _next) => {
+export const handleDeskError: ErrorRequestHandler = (err: unknown, _req, res, _next) => {
   if (err instanceof DeskError) res.status(err.status).json({ error: err.message });
   else res.status(503).json({ error: "Studio unavailable" });
 };
-deskRouter.use(handleError);
+deskRouter.use(handleDeskError);

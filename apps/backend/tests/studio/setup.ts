@@ -32,3 +32,7 @@ await requireEventSource(db);
 if (!await db.collection<{ _id: string }>("isolation").findOne({ _id: owner })) {
   throw new Error("Unexpected MongoDB target");
 }
+// The guards above prove that this run owns the database. Each file starts empty.
+for (const { name } of await db.listCollections({}, { nameOnly: true }).toArray()) {
+  if (name !== "isolation") await db.collection(name).deleteMany({});
+}
