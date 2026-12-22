@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { format, startOfMonth } from "date-fns";
 import {
   AtSign, CalendarDays, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, FilePenLine,
@@ -10,8 +10,10 @@ import { EditPostModal } from "@/components/EditPostModal";
 import { SchedulerModal } from "@/components/SchedulerModal";
 import { useAccountContext } from "@/hooks/useAccountContext";
 import { getApiErrorMessage } from "@/lib/api";
+import { focusHeading } from "@/lib/focusHeading";
 import { LiveIndicator } from "@/live/LiveIndicator";
 import { useLiveState } from "@/live/useLive";
+import type { Post } from "@/types";
 import type { DeskAction, DeskDetail, Folder } from "../../../../shared/desk";
 import { Planner } from "../studio/Planner";
 import { when } from "../studio/when";
@@ -24,6 +26,7 @@ const folders = {
   DRAFT: ["Drafts", FilePenLine], SCHEDULED: ["Scheduled", CalendarDays], PUBLISHED: ["Published", CheckCheck],
 } as const;
 const initial: Filters = { folder: "ATTENTION", q: "", type: "", account: "", cursors: [] };
+type Dialog = { action: DeskAction; post: DeskDetail; version?: number } | { action: "new"; post: Post; version?: number };
 const isMock = Boolean(import.meta.env.MOCK_STUDIO);
 
 function DeskCalendar({ account, day, accountName, choose, open }: {
@@ -46,7 +49,7 @@ export function Desk() {
   const [selected, select] = useState("");
   const { page, failure, counts, detail, detailFailure } = useDesk(filters, selected);
   const [panel, setPanel] = useState<"folders" | "calendar" | "detail" | null>(null);
-  const [dialog, setDialog] = useState<{ post: DeskDetail; action: DeskAction } | "new">();
+  const [dialog, setDialog] = useState<Dialog>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
@@ -64,6 +67,14 @@ export function Desk() {
     return () => clearTimeout(timer);
   }, [notice]);
 
+  // A change can remove the control that has focus, for example the button that sent a post.
+  const focused = useRef<Element>(null);
+  useEffect(() => {
+    if (panel || dialog || !focused.current || focused.current.isConnected) return;
+    focused.current = null;
+    if (document.activeElement === document.body) focusHeading();
+  });
+
   function filter(change: Partial<Filters>) {
     setFilters(current => ({ ...current, cursors: [], ...change }));
     select(""); setPanel(null);
@@ -75,26 +86,42 @@ export function Desk() {
     select(id);
     setPanel(window.matchMedia("(max-width: 980px)").matches ? "detail" : null);
   }
+  function draft() {
+    setDialog({ action: "new", post: { _id: "new-desk", content: "", imageUrls: [], status: "DRAFT", postType: "TEXT",
+      threadsAccountId: account, createdAt: new Date(), updatedAt: new Date() } });
+  }
   function close() { setDialog(undefined); setProblem(""); }
 
   function renderDialog(current: NonNullable<typeof dialog>) {
-    if (current === "new") return <EditPostModal credentials={active} onClose={close}
-      post={{ _id: "new-desk", content: "", imageUrls: [], status: "DRAFT", postType: "TEXT",
-        threadsAccountId: account, createdAt: new Date(), updatedAt: new Date() }}
-      onSave={async data => {
-        const saved = await createDraft(data);
-        close();
-        filter({ ...initial, folder: "DRAFT", account: filters.account && (data.threadsAccountId ?? "") });
-        pick(saved._id); setNotice("Draft saved");
-      }} />;
-    const { post, action } = current;
-    if (action === "edit") return <EditPostModal post={{ ...post, updatedAt: post.createdAt }} credentials={active} onClose={close}
-      onSave={async ({ threadsAccountId: targetAccountId, ...fields }) => {
-        await command(post, "edit", { fields, targetAccountId });
-        close(); setNotice("Draft saved");
-        if (filters.account && targetAccountId !== filters.account) filter({ account: targetAccountId });
-        select(post._id);
-      }} />;
+    const { post, action, version } = current;
+    if (action === "new" || action === "edit") {
+      const latest = detail?._id === post._id ? detail : undefined;
+      const gone = detailFailure === 404 || detailFailure === 403 || (latest && !latest.allowedActions.includes("edit"));
+      const asNew = { label: "Save as a new draft", choose: () => setDialog({
+        action: "new", version, post: { ...post, _id: "new-desk", status: "DRAFT", updatedAt: post.createdAt },
+      }) };
+      const conflict = action === "new" ? undefined
+        : gone ? { message: "This draft can no longer be edited here. Your text is still here.", choices: [asNew] }
+        : latest && latest.revision !== post.revision ? {
+          message: "This draft changed after you opened it. Your text is still here. The saved version is:",
+          latest: latest.content,
+          choices: [
+            { label: "Keep my text", choose: () => setDialog({ action, version, post: latest }) },
+            { label: "Use the saved version", choose: () => setDialog({ action, version: (version ?? 0) + 1, post: latest }) },
+          ],
+        } : undefined;
+      return <EditPostModal key={version ?? 0} post={{ ...post, updatedAt: post.createdAt }} credentials={active}
+        conflict={conflict} onClose={close} onSave={async data => {
+          const { threadsAccountId: target, ...fields } = data;
+          let id = post._id;
+          if (current.action === "new") id = (await createDraft(data))._id;
+          else await command(current.post, "edit", { fields, targetAccountId: target });
+          close(); setNotice("Draft saved");
+          if (action === "new") filter({ ...initial, folder: "DRAFT", account: filters.account && (target ?? "") });
+          else if (filters.account && target !== filters.account) filter({ account: target });
+          pick(id);
+        }} />;
+    }
     if (action === "schedule") return <SchedulerModal onClose={close}
       fixedTargets={[{ accountName: name(post.threadsAccountId), count: 1 }]}
       onSchedule={async config => {
@@ -104,7 +131,7 @@ export function Desk() {
       }} />;
     // The server refuses an old revision. Tell the operator before the attempt.
     const changed = !busy && detail?._id === post._id && detail.revision !== post.revision;
-    async function confirm() {
+    const confirm = async () => {
       setBusy(true);
       try {
         const { accepted } = await command(post, action);
@@ -115,7 +142,7 @@ export function Desk() {
         setProblem(getApiErrorMessage(error, "Could not confirm the result. Check the post before retrying."));
         refresh();
       } finally { setBusy(false); }
-    }
+    };
     return <Modal title={labels[action]} description={name(post.threadsAccountId)} busy={busy} onClose={close}>
       <p className="whitespace-pre-wrap break-words">{action === "reply" ? post.comment : post.content}</p>
       {action === "reply" && <p className="mt-3 text-sm">Only the reply to {post.threadsPostId} will be sent.</p>}
@@ -182,7 +209,7 @@ export function Desk() {
   }
 
   const outage = failure === 0 || failure === 429 || (failure !== undefined && failure >= 500);
-  return <div className="desk">
+  return <div className="desk" onFocusCapture={event => { focused.current = event.target; }}>
     <header>
       <button className="compact" aria-label="Open folders" onClick={() => setPanel("folders")}><Menu /></button>
       <strong className="logo"><AtSign />Threads Studio</strong>{isMock && <span className="mock">Mock</span>}
@@ -193,7 +220,7 @@ export function Desk() {
         {accounts.map(a => <option key={a.id} value={a.id}>{name(a.id)}{a.status !== "ACTIVE" ? " (expired)" : ""}</option>)}
         {filters.account && !accounts.some(a => a.id === filters.account) && <option value={filters.account}>Unavailable account</option>}
       </select></label>
-      <button className="primary" disabled={!active.some(a => a.id === account)} onClick={() => setDialog("new")}><Plus />New post</button>
+      <button className="primary" disabled={!active.some(a => a.id === account)} onClick={draft}><Plus />New post</button>
     </header>
     <div className="columns">
       <aside>{nav}</aside>

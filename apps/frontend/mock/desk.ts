@@ -53,7 +53,8 @@ const words = (text: string): string[] => text.normalize("NFD").replace(/\p{M}/g
 
 function scope(store: MockStore, accountId?: string) {
   if (accountId && !store.accounts.some(a => a.id === accountId)) throw new MockError(403, "Account unavailable");
-  return store.posts.filter(p => accountId ? p.threadsAccountId === accountId : !!p.threadsAccountId);
+  const owned = new Set(store.accounts.map(a => a.id));
+  return store.posts.filter(p => p.threadsAccountId && (accountId ? p.threadsAccountId === accountId : owned.has(p.threadsAccountId)));
 }
 
 export function deskList(store: MockStore, search: URLSearchParams): DeskResult {

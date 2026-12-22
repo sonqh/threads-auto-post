@@ -84,6 +84,7 @@ export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }
   const [showImporter, setShowImporter] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingPost, setEditingPost] = useState<Post | null>(null);
+  const [editVersion, setEditVersion] = useState(0);
   const [scheduleTarget, setScheduleTarget] = useState<Post | null>(null);
   const [showBulkSchedulerModal, setShowBulkSchedulerModal] = useState(false);
   const [showSameTimeModal, setShowSameTimeModal] = useState(false);
@@ -478,6 +479,16 @@ export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }
     setShowEditModal(true);
   }, [activeAccounts, selectedAccountId]);
 
+  const latestEdited = posts.find((post) => post._id === editingPost?._id);
+  const editConflict = editingPost && latestEdited && latestEdited.updatedAt !== editingPost.updatedAt ? {
+    message: "This post changed after you opened it. Your text is still here. The saved version is:",
+    latest: latestEdited.content,
+    choices: [
+      { label: "Keep my text", choose: () => setEditingPost(latestEdited) },
+      { label: "Use the saved version", choose: () => { setEditingPost(latestEdited); setEditVersion((version) => version + 1); } },
+    ],
+  } : undefined;
+
   const handleSavePost = useCallback(
     async (updatedPost: Partial<Post>) => {
       if (!editingPost) return;
@@ -808,6 +819,8 @@ export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }
         {/* Edit Post Modal */}
         {showEditModal && editingPost && (
           <EditPostModal
+            key={editVersion}
+            conflict={editConflict}
             post={editingPost}
             onClose={handleCloseEditModal}
             onSave={handleSavePost}

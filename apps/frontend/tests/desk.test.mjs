@@ -168,6 +168,141 @@ test("a new draft can be edited, scheduled and cancelled", async t => {
   await detail.getByText("Not scheduled").waitFor();
 });
 
+// Covers: REQ-DESK-004, SCN-DESK-004-2
+test("an open editor keeps the text and asks before it saves over a newer version", async t => {
+  const { page, button, detail, confirm, call } = await studio(t);
+  await button(/^Drafts/).click();
+  const { items: [{ _id }] } = await (await call("/desk?folder=DRAFT", undefined, "GET")).json();
+  const read = async () => (await (await call("/posts/" + _id, undefined, "GET")).json()).content;
+  const text = page.locator('textarea[name="content"]');
+  const save = page.getByRole("dialog").getByRole("button", { name: "Save Changes" });
+  await button("Edit draft").click();
+  await text.fill("My words");
+  await call("/posts/" + _id, { content: "Their words" }, "PUT");
+  const warning = page.getByRole("alert").filter({ hasText: "This draft changed" });
+  await warning.getByText("Their words").waitFor();
+  assert.equal(await text.inputValue(), "My words");
+  assert.equal(await save.isEnabled(), false);
+  await button("Use the saved version").click();
+  await warning.waitFor({ state: "hidden" });
+  assert.equal(await text.inputValue(), "Their words");
+
+  await text.fill("My words again");
+  await call("/posts/" + _id, { content: "Another version" }, "PUT");
+  await warning.waitFor();
+  await button("Keep my text").click();
+  await warning.waitFor({ state: "hidden" });
+  assert.equal(await read(), "Another version");
+  await confirm("Save Changes");
+  await detail.getByText("My words again").waitFor();
+  assert.equal(await read(), "My words again");
+});
+
+// Covers: REQ-DESK-004, SCN-DESK-004-2, REQ-PUSH-002, SCN-PUSH-002-2
+test("removing the account keeps the text, which can become a draft for another account", async t => {
+  const { page, button, detail, confirm, call, account } = await studio(t);
+  await account("mock-account-2");
+  await button(/^Drafts/).click();
+  await button("Edit draft").click();
+  const text = page.locator('textarea[name="content"]');
+  await text.fill("Words worth keeping");
+  await call("/mock/remove-account", { accountId: "mock-account-2" });
+  await page.getByText("This draft can no longer be edited here.").waitFor();
+  assert.equal(await text.inputValue(), "Words worth keeping");
+  await button("Save as a new draft").click();
+  await page.getByRole("combobox", { name: "Threads account" }).selectOption("mock-account-1");
+  await confirm("Save Draft");
+  await detail.getByText("Words worth keeping").waitFor();
+  await page.getByRole("status").filter({ hasText: "Live" }).waitFor();
+});
+
+// Covers: REQ-DESK-004, REQ-PUSH-002, SCN-PUSH-002-2
+test("a removed account explains itself and offers a way out", async t => {
+  const { page, call, account } = await studio(t);
+  await account("mock-account-2");
+  await page.getByText("Nothing needs attention").waitFor();
+  await call("/mock/remove-account", { accountId: "mock-account-2" });
+  await page.getByText("This account is no longer available.").waitFor();
+  assert.equal(await page.locator(".item").count(), 0);
+  await page.getByRole("button", { name: "Show all accounts" }).click();
+  await page.getByText(/^1–\d of \d$/).waitFor();
+});
+
+// Covers: REQ-DESK-004, SCN-DESK-004-1
+test("a phone operator moves by keyboard without losing focus or sending anything", async t => {
+  const { page, button, account } = await studio(t, { viewport: { width: 390, height: 844 } });
+  const writes = [];
+  page.on("request", request => { if (request.method() !== "GET") writes.push(request.url()); });
+  const fits = async () => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  const focus = text => page.waitForFunction(value => document.activeElement?.innerText === value, text);
+  await fits();
+  await button("Open folders").focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("link", { name: "Classic view" }).waitFor();
+  await dialog.getByRole("link", { name: "Control center" }).waitFor();
+  await dialog.getByRole("link", { name: "Manage accounts" }).waitFor();
+  await dialog.getByRole("button", { name: /^Drafts/ }).press("Enter");
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByRole("heading", { name: "Drafts" }).waitFor();
+  const item = page.locator(".item").nth(1);
+  const content = await item.innerText();
+  await item.press("Enter");
+  await dialog.getByText("Not scheduled").waitFor();
+  await fits();
+  // Each dialog returns to the button that opened it.
+  for (const name of ["Publish now", "Schedule", "Edit draft"]) {
+    await dialog.getByRole("button", { name, exact: true }).press("Enter");
+    await page.waitForFunction(() => document.querySelectorAll('[role="dialog"]').length === 2);
+    await fits();
+    // Radix registers a new dialog just after it appears. No operator presses Escape within that time.
+    await page.waitForTimeout(50);
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.querySelectorAll('[role="dialog"]').length === 1);
+    await focus(name);
+  }
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await focus(content);
+  await account("mock-account-2");
+  await page.getByText("1–1 of 1").waitFor();
+  assert.equal(await dialog.count(), 0);
+  assert.equal(await page.locator(".actions button:visible").count(), 0);
+  await fits();
+  assert.deepEqual(writes, []);
+});
+
+// Covers: REQ-DESK-004, SCN-DESK-004-1
+test("focus moves to the heading when the used control disappears", async t => {
+  const { page, button, detail } = await studio(t);
+  const heading = () => page.waitForFunction(() => document.activeElement?.tagName === "H1");
+  await button(/^All posts/).click();
+  await button("Next page").press("Enter");
+  await heading();
+  await button(/^Drafts/).click();
+  await button("Publish now").press("Enter");
+  await page.getByRole("dialog").getByRole("button", { name: "Publish now" }).press("Enter");
+  await detail.getByText("Waiting for the worker").waitFor();
+  await heading();
+});
+
+// Covers: REQ-DESK-004, REQ-PUSH-001, SCN-PUSH-001-2
+test("losing the connection keeps the list and disables every action", async t => {
+  const { page, button, detail } = await studio(t);
+  await button(/^Drafts/).click();
+  await button("Publish now").waitFor();
+  await page.route("**/api/events*", route => route.abort());
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await page.getByRole("status").filter({ hasText: "Reconnecting" }).waitFor();
+  await detail.getByText("Actions return when the data is current.").waitFor();
+  assert.equal(await detail.locator(".actions button:enabled").count(), 0);
+  assert.ok(await page.locator(".item").count() > 0);
+  await page.unroute("**/api/events*");
+  await button("Refresh data").click();
+  await page.getByRole("status").filter({ hasText: "Live" }).waitFor();
+  assert.ok(await detail.locator(".actions button:enabled").count() > 0);
+});
+
 // Covers: REQ-DESK-001
 test("the production entry shows a way back when the server keeps Studio off", async t => {
   const server = await preview({ preview: { host: "127.0.0.1", port: 0, proxy: {} }, logLevel: "silent" });

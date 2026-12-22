@@ -79,6 +79,11 @@ export function mockApi(): Connect.NextHandleFunction {
       mock.setQueue(body.available === true);
       return send({ available: mock.queueAvailable });
     }
+    if (route === "POST /mock/remove-account") {
+      accounts.splice(accounts.findIndex(a => a.id === body.accountId), 1);
+      mock.removeAccount(body.accountId!);
+      return send({ success: true });
+    }
     const command = /^POST \/desk\/([^/]+)\/actions$/.exec(route);
     if (command) return desk(() => deskAction(mock, command[1], body as DeskCommand));
     const updatedAt = new Date().toISOString();

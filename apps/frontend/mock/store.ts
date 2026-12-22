@@ -33,6 +33,10 @@ export class MockStore {
     });
   }
 
+  removeAccount(id: string) {
+    this.hub.change({ kind: "credential", id, moved: false, removed: true, awaitingQueue: false, bookkeeping: false });
+  }
+
   update(post: MockPost, fields: Partial<MockPost> = {}) {
     const owner = post.threadsAccountId;
     Object.assign(post, fields, { _id: post._id, revision: post.revision + 1, updatedAt: new Date().toISOString() });

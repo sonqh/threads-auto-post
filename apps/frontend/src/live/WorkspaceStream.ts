@@ -199,10 +199,15 @@ export class WorkspaceStream {
 
   private lost(permanent?: LiveStatus) {
     this.disconnect();
-    if (permanent) this.update({ status: permanent });
-    else this.outOfDate();
+    if (permanent) {
+      // Access changed, so what is on screen may no longer be allowed. Ask once more, then stop.
+      this.update({ status: permanent });
+      this.readAll();
+      return;
+    }
+    this.outOfDate();
     this.firstReads();
-    if (permanent || !navigator.onLine) return; // The online event continues.
+    if (!navigator.onLine) return; // The online event continues.
     const longest = Math.min(30_000, 2000 * 2 ** this.failures++);
     this.retry = window.setTimeout(() => this.connect(), 1000 + Math.random() * (longest - 1000));
   }

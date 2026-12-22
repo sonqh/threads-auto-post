@@ -2,6 +2,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { focusHeading } from "@/lib/focusHeading";
 
 interface ModalProps {
   title: string;
@@ -26,13 +27,14 @@ export function Modal({ title, description, onClose, children, className, busy }
             className,
           )}
           onOpenAutoFocus={() => {
-            opener.current = document.activeElement instanceof HTMLElement
+            opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body
               ? document.activeElement
               : null;
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            if (opener.current?.isConnected) opener.current.focus();
+            if (opener.current?.getClientRects().length) opener.current.focus();
+            else focusHeading();
           }}
         >
           <div className="mb-5 pr-9">

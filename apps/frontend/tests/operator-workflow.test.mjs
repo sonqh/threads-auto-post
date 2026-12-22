@@ -264,3 +264,21 @@ test("operators cannot retry a known platform post or an uncertain send", async 
   await page.getByText("Verify on Threads").waitFor();
   assert.equal(await page.getByRole("button", { name: "Retry publishing" }).count(), 0);
 });
+
+// Covers: REQ-DESK-004, SCN-DESK-004-2
+test("the classic editor also keeps the text when the draft changes elsewhere", async t => {
+  const post = { ...drafts[0] };
+  const { page } = await operatorPage(t, { drafts: [post] });
+  await page.getByRole("button", { name: "Edit post" }).first().click();
+  const text = page.getByRole("textbox", { name: "Post content" });
+  await text.fill("My words");
+  Object.assign(post, { content: "Their words", updatedAt: "2029-01-02T00:00:00Z" });
+  // This page has no stream, so ask for the data that an event would bring.
+  await page.evaluate(() => document.querySelector('[aria-label="Refresh data"]').click());
+  await page.getByRole("alert").getByText("Their words").waitFor();
+  assert.equal(await text.inputValue(), "My words");
+  assert.equal(await page.getByRole("button", { name: "Save Changes" }).isEnabled(), false);
+  await page.getByRole("button", { name: "Keep my text" }).click();
+  assert.equal(await text.inputValue(), "My words");
+  assert.equal(await page.getByRole("button", { name: "Save Changes" }).isEnabled(), true);
+});
