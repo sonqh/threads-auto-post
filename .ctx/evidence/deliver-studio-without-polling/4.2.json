@@ -1,0 +1,60 @@
+{
+  "at": "2026-12-22T16:25:51.904Z",
+  "bundle_chars": 8798,
+  "diff": [
+    ".agents/skills/specctx-run/SKILL.md",
+    "AGENTS.md",
+    "ARCHITECTURE.md",
+    "BUSINESS_FEATURES.md",
+    "README.md",
+    "apps/backend/src/routes/credentials.ts",
+    "apps/backend/src/worker.ts",
+    "apps/backend/tests/integration/CredentialRoutes.test.ts",
+    "apps/backend/tests/performance/idle.studio.ts",
+    "apps/backend/tests/performance/load.studio.ts",
+    "apps/backend/tests/performance/stack.ts",
+    "apps/backend/tests/studio/cutover.studio.ts",
+    "apps/backend/tests/studio/fakeRelease.mjs",
+    "apps/backend/vitest.studio.ts",
+    "apps/frontend/src/pages/CredentialsPage.tsx",
+    "package.json",
+    "scripts/test-studio-performance.sh",
+    "spec-ctx.toml"
+  ],
+  "files": {
+    ".agents/skills/specctx-run/SKILL.md": "683f0bbd6299b6f4b05d21ff47141240042a39a95db40c701041800050adee71",
+    "AGENTS.md": "c6da71c7fbab6e1c6ad3bdd57f044e2bd15cd055ab393877f817a57e1d23ad8b",
+    "ARCHITECTURE.md": "02a4103958e01e60f7102d932ed980dd383e9838687dd6ecfcd9637191f1095c",
+    "BUSINESS_FEATURES.md": "630e27ce26616e77f130767f206126c8870e88c3db4c86dc51ee4c444f0b0427",
+    "README.md": "c3d5dd39c82d8efdd00eb45360e7c3fd45796badfd2de66387b648e0184cfd0d",
+    "apps/backend/src/routes/credentials.ts": "0840cc78c46c236c8a983acd4bc68d14efe151989e862fe35f59136ebcc76b8b",
+    "apps/backend/src/worker.ts": "0c311567c5981aefe8173117233916e5af5fb8e676f67cb37ecd2cd2108ee2da",
+    "apps/backend/tests/integration/CredentialRoutes.test.ts": "21cc73f4744d9a38a7ee7ebdfb6fc5d1c1bc365bb4a70c8116dcd3429c64f30f",
+    "apps/backend/tests/performance/idle.studio.ts": "486d51d63a357113f46d33c74f3f439e1290c48cbc1e65a9697459c54109765c",
+    "apps/backend/tests/performance/load.studio.ts": "d499da1cf9a5126f19e0f3313a044f0313b8d06e0fcb620200e6c271c4a28a56",
+    "apps/backend/tests/performance/stack.ts": "774d9dc982df9d380cb708b2812b166d81484bb1683d284735e93a5e963d3789",
+    "apps/backend/tests/studio/cutover.studio.ts": "10ef011a72f15565304d8ef0d195fa02b1d7392a886bd9e3170e59dbac819221",
+    "apps/backend/tests/studio/fakeRelease.mjs": "c0c75a54129e15f71337d9db8374ee71a9ec5b7a5c2fb60eda957779cfa1ade4",
+    "apps/backend/vitest.studio.ts": "4d746710ce69510e898eed66a3baa3ffbe9f770dfa7b352739e120eaf2b1e594",
+    "apps/frontend/src/pages/CredentialsPage.tsx": "73fc407947278512fbadbad8f078c63fe08172f102d4c5fb37b037a72ee6f505",
+    "package.json": "b05570db88628a2390660623999cb1d0ddeaaf223ad98194fd2c167937523e6d",
+    "scripts/test-studio-performance.sh": "11b150d10335f853623fbb197d6bc1a01b2eee1535ea43767feec62bf6efdd3d",
+    "spec-ctx.toml": "0690469d9bdb742a3caa358b653fc40e3d018b3949b89523434b8b03b62575fe"
+  },
+  "kind": "command",
+  "reqs": [
+    "REQ-PUSH-004",
+    "REQ-PUSH-001",
+    "REQ-PUSH-005",
+    "REQ-WAKE-004"
+  ],
+  "started_at": "2026-12-22T14:22:02.992Z",
+  "task": "deliver-studio-without-polling/4.2",
+  "tool_version": "0.8.0",
+  "verify": {
+    "command": "npm run build --workspaces && npm run lint -w apps/frontend && npm run test:browser -w apps/frontend && npm run test:studio:isolated && npm run test:studio:performance",
+    "exit": 0,
+    "stderr_tail": "[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\nscripts/test-studio-performance.sh: line 16: 86316 Terminated: 15          sleep 2700",
+    "stdout_sha256": "c86cbacc9b998687956d0c2f24e0af28ca8fc8f48f872c39a0aa342e5e2560a6"
+  }
+}

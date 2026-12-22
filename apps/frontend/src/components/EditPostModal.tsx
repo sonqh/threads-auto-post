@@ -7,17 +7,25 @@ import { TagInput } from "./TagInput";
 import { Button } from "./ui/button";
 import { Modal } from "./ui/dialog";
 
+// Someone else changed the draft. The operator chooses before the next save.
+export interface EditConflict {
+  message: string;
+  latest?: string;
+  choices: { label: string; choose: () => void }[];
+}
+
 interface EditPostModalProps {
   post: Post;
   onClose: () => void;
   onSave: (updatedPost: Partial<Post>) => Promise<void>;
   credentials?: StoredCredential[];
+  conflict?: EditConflict;
 }
 
 const fieldClass = "mt-1 block w-full rounded-md border bg-background p-2 text-sm";
 
-// REQ-POST-001, REQ-UX-004, REQ-DRAFT-001
-export function EditPostModal({ post, onClose, onSave, credentials = [] }: EditPostModalProps) {
+// REQ-POST-001, REQ-UX-004, REQ-DRAFT-001, REQ-DESK-004
+export function EditPostModal({ post, onClose, onSave, credentials = [], conflict }: EditPostModalProps) {
   const id = useId();
   const initialTopics = post.topic?.split(",").map((tag) => tag.trim()) ?? [];
   const initialMedia = (post.imageUrls ?? []).filter((url) => url !== post.videoUrl).join("\n");
@@ -78,6 +86,7 @@ export function EditPostModal({ post, onClose, onSave, credentials = [] }: EditP
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (conflict) return;
     const text = content.trim();
     if (!text) {
       setError("Enter post content.");
@@ -222,10 +231,18 @@ export function EditPostModal({ post, onClose, onSave, credentials = [] }: EditP
             </div>}
           </section>
         </div>
+        {conflict && !saving && <div role="alert" className="space-y-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+          <p>{conflict.message}</p>
+          {conflict.latest !== undefined && <p className="whitespace-pre-wrap break-words border-l-2 border-amber-400 pl-3">{conflict.latest}</p>}
+          <div className="flex flex-wrap gap-2">
+            {conflict.choices.map(({ label, choose }) =>
+              <Button key={label} type="button" size="sm" variant="outline" onClick={() => { setError(""); choose(); }}>{label}</Button>)}
+          </div>
+        </div>}
         {error && <p role="alert" className="rounded border border-red-200 bg-red-50 p-2 text-sm text-red-800">{error}</p>}
         <div className="flex justify-end gap-2 border-t pt-3">
           <Button type="button" variant="outline" onClick={close} disabled={saving}>Cancel</Button>
-          <Button type="submit" disabled={saving}>{saving ? "Saving…" : isNew ? "Save Draft" : "Save Changes"}</Button>
+          <Button type="submit" disabled={saving || !!conflict}>{saving ? "Saving…" : isNew ? "Save Draft" : "Save Changes"}</Button>
         </div>
       </form>
     </Modal>

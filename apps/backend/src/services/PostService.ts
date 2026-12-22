@@ -9,7 +9,6 @@ import {
   type ScheduleConfig,
 } from "../models/Post.js";
 import { CredentialStatus, ThreadsCredential } from "../models/ThreadsCredential.js";
-import { eventDrivenScheduler } from "./EventDrivenScheduler.js";
 import { log } from "../config/logger.js";
 import { publishingService } from "./PublishingService.js";
 import { nextScheduledOccurrence } from "./scheduleOccurrences.js";
@@ -118,22 +117,10 @@ export class PostService {
    * Delete post
    */
   async deletePost(id: string): Promise<void> {
-    const post = await this.getPost(id);
-    const wasScheduled = post.status === PostStatus.SCHEDULED;
+    await this.getPost(id);
 
     const deleted = await Post.deleteOne({ _id: id, status: { $ne: PostStatus.PUBLISHING } });
     if (!deleted.deletedCount) throw new Error("The post is being published");
-
-    // 🎯 EVENT: Notify scheduler if a scheduled post was deleted
-    // 🐛 BUG FIX #2: Properly await event handler
-    if (wasScheduled && process.env.USE_EVENT_DRIVEN_SCHEDULER === "true") {
-      try {
-        await eventDrivenScheduler.onPostCancelled(id);
-      } catch {
-        log.warn("Scheduler notification failed after deletion", { postId: id });
-        // Don't throw - post is already deleted
-      }
-    }
   }
 
   /**
@@ -145,13 +132,7 @@ export class PostService {
     if (validIds.length === 0) return { deletedCount: 0 };
 
     const matching = { _id: { $in: validIds }, status: { $ne: PostStatus.PUBLISHING } };
-    const scheduled = process.env.USE_EVENT_DRIVEN_SCHEDULER === "true"
-      ? await Post.exists({ ...matching, status: PostStatus.SCHEDULED })
-      : null;
     const result = await Post.deleteMany(matching);
-    if (scheduled && result.deletedCount > 0) {
-      await eventDrivenScheduler.onPostCancelled(scheduled._id.toString());
-    }
     return { deletedCount: result.deletedCount };
   }
 
@@ -212,18 +193,6 @@ export class PostService {
     );
     if (!savedPost) throw new Error("Only drafts and unpublished scheduled posts can be scheduled");
 
-    // 🎯 EVENT: Notify scheduler of new scheduled post
-    // 🐛 BUG FIX #2: Properly await event handler to ensure scheduler updates before returning
-    if (process.env.USE_EVENT_DRIVEN_SCHEDULER === "true") {
-      try {
-        await eventDrivenScheduler.onPostScheduled(postId, config.scheduledAt);
-      } catch {
-        log.warn("Scheduler notification failed after scheduling", { postId });
-        // Log but don't throw - post is already saved
-        // Scheduler will pick it up on next check or restart
-      }
-    }
-
     return savedPost;
   }
 
@@ -280,19 +249,6 @@ export class PostService {
 
       await newPost.save();
       scheduledPosts.push(newPost);
-
-      // Notify scheduler for each post
-      if (process.env.USE_EVENT_DRIVEN_SCHEDULER === "true") {
-        try {
-          await eventDrivenScheduler.onPostScheduled(
-            newPost._id.toString(),
-            config.scheduledAt,
-          );
-        } catch {
-          log.warn("Scheduler notification failed after scheduling", { postId: String(newPost._id) });
-          // Don't throw - post is already saved, scheduler will pick it up
-        }
-      }
     }
 
     log.info("Scheduled posts across accounts", {
@@ -321,9 +277,6 @@ export class PostService {
     );
     if (!post) throw new Error("Post is not scheduled");
 
-    if (process.env.USE_EVENT_DRIVEN_SCHEDULER === "true") {
-      await eventDrivenScheduler.onPostCancelled(postId);
-    }
     return post;
   }
 
@@ -365,9 +318,6 @@ export class PostService {
     );
     if (!updated) return "conflict";
 
-    if (scheduledAt && process.env.USE_EVENT_DRIVEN_SCHEDULER === "true") {
-      await eventDrivenScheduler.onPostScheduled(postId, scheduledAt);
-    }
     return updated;
   }
 

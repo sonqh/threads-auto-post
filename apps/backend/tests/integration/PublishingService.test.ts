@@ -3,8 +3,6 @@ import { PublishingExecution } from "../../src/models/PublishingExecution.js";
 import { PublishingService, type PublishingAdapter } from "../../src/services/PublishingService.js";
 import { Post, PostStatus, SchedulePattern } from "../../src/models/Post.js";
 import { PostEditConflict, PostService } from "../../src/services/PostService.js";
-import { EventDrivenScheduler } from "../../src/services/EventDrivenScheduler.js";
-import { SchedulerService } from "../../src/services/SchedulerService.js";
 import { recoverLegacyPublishing } from "../../src/services/recoverLegacyPublishing.js";
 import { MonitoringService } from "../../src/services/MonitoringService.js";
 import { testSetup } from "./setup.js";
@@ -66,7 +64,7 @@ describe("durable publishing", () => {
 
     const execution = await service.accept(post);
     expect((await PublishingExecution.findById(execution._id))?.queuedAt).toBeUndefined();
-    await service.recoverQueue();
+    await service.resume((await PublishingExecution.findById(execution._id))!);
     expect(enqueue.mock.calls.map(([entry]) => entry._id)).toEqual([execution._id, execution._id]);
   });
 
@@ -184,7 +182,7 @@ describe("durable publishing", () => {
       $set: { state: "FAILED", finishedAt: new Date(), dispatchAttempt: 1 },
     });
 
-    await service.recoverQueue();
+    await service.project((await PublishingExecution.findById(execution._id))!);
     expect(await Post.findById(post._id)).toMatchObject({
       status: PostStatus.PUBLISHING, publishingDispatchAttempt: 2,
     });
@@ -204,14 +202,13 @@ describe("durable publishing", () => {
   });
 
   // Covers: REQ-PUB-001, SCN-PUB-001-1
-  it("converges when polling and event schedulers see the same occurrence", async () => {
+  it("converges when two workers see the same occurrence", async () => {
     const post = await testSetup.createMockPost({
       status: PostStatus.SCHEDULED, scheduledAt: new Date(Date.now() - 1000),
     });
-    await Promise.all([
-      new EventDrivenScheduler().processDuePosts(),
-      new SchedulerService().processScheduledPosts(),
-    ]);
+    const options = { occurrenceAt: post.scheduledAt };
+    await Promise.all([1, 2].map(async () =>
+      new PublishingService(async () => fakeThreads(), async () => undefined).accept((await Post.findById(post._id))!, options)));
 
     expect(await PublishingExecution.countDocuments({ postId: post._id })).toBe(1);
     expect((await Post.findById(post._id))?.publishingExecutionId).toBeDefined();

@@ -1,6 +1,7 @@
 FROM docker.io/library/node:24-alpine
 
 WORKDIR /app
+COPY shared ./shared
 
 RUN apk add --no-cache curl
 

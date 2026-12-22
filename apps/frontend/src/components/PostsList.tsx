@@ -43,6 +43,10 @@ import {
 } from "@/types";
 import { ExcelImporter } from "./ExcelImporter";
 import { getApiErrorMessage, postsApi } from "../lib/api";
+import { useLiveResource, useLiveScope, useLiveState } from "../live/useLive";
+
+const listResources = ["list"] as const;
+const staleNotice = "Live updates stopped. Refresh the data before you publish or retry.";
 
 const STATUS_FILTERS = [
   { value: "", label: "All Posts" },
@@ -56,13 +60,15 @@ type StatusFilter = PostStatusType | "" | "NEEDS_ATTENTION";
 
 // REQ-UX-003
 export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }) {
-  const { selectedAccountId, setSelectedAccount } = useAccountContext();
+  const { selectedAccountId, setSelectedAccount, isInitialized } = useAccountContext();
+  const { status: liveStatus } = useLiveState();
   const {
     posts,
     loading,
     error: postsError,
     total,
     page,
+    setPage,
     limit,
     setLimit,
     fetchPosts,
@@ -78,6 +84,7 @@ export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }
   const [showImporter, setShowImporter] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingPost, setEditingPost] = useState<Post | null>(null);
+  const [editVersion, setEditVersion] = useState(0);
   const [scheduleTarget, setScheduleTarget] = useState<Post | null>(null);
   const [showBulkSchedulerModal, setShowBulkSchedulerModal] = useState(false);
   const [showSameTimeModal, setShowSameTimeModal] = useState(false);
@@ -118,6 +125,7 @@ export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }
     if (accountId !== selectedAccountId) {
       setScheduleTarget(null);
       setSelectedPosts(new Set());
+      setPage(0);
     }
     setSelectedAccount(accountId);
   };
@@ -125,19 +133,21 @@ export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }
   // Calculate pagination
   const totalPages = Math.ceil(total / pageSize);
 
-  // Load posts when filters, pagination, or selected account change
-  useEffect(() => {
-    fetchPosts(
-      selectedStatus || undefined,
-      page,
-      undefined,
-      selectedAccountId || undefined,
-    );
-  }, [selectedStatus, page, selectedAccountId, fetchPosts]);
+  // Load posts when filters, pagination, or selected account change, and after each live change.
+  useLiveScope(isInitialized ? selectedAccountId || undefined : null);
+  const loadPosts = useMemo(() => {
+    let loaded = false;
+    return async () => {
+      if (!isInitialized) return true;
+      const ok = await fetchPosts(selectedStatus || undefined, page, undefined, selectedAccountId || undefined, loaded);
+      loaded ||= ok;
+      return ok;
+    };
+  }, [isInitialized, selectedStatus, page, selectedAccountId, fetchPosts]);
+  useLiveResource(listResources, loadPosts);
 
-  // Update URL and reset to first page when status filter changes
+  // Keep the status filter in the URL
   useEffect(() => {
-    // Update URL with status parameter
     const params = new URLSearchParams(window.location.search);
     if (selectedStatus) {
       params.set("status", selectedStatus);
@@ -148,16 +158,6 @@ export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }
       params.toString() ? "?" + params.toString() : ""
     }`;
     window.history.replaceState({}, "", newUrl);
-
-    if (page !== 0) {
-      fetchPosts(
-        selectedStatus || undefined,
-        0,
-        undefined,
-        selectedAccountId || undefined,
-      );
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedStatus]);
 
   // Handlers - Selection
@@ -337,6 +337,8 @@ export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }
     async (postId: string) => {
       const post = posts.find((p) => p._id === postId);
       if (!post) return;
+      // The rows can be old while the connection is down, so do not send anything because of them.
+      if (liveStatus === "stale") return setActionNotice(staleNotice);
 
       const target = targetForPost(post);
       if (!target) {
@@ -355,24 +357,11 @@ export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }
         setActionNotice(getApiErrorMessage(error, "Could not queue the post."));
       }
     },
-    [posts, publish, fetchPosts, selectedStatus, page, selectedAccountId, targetForPost],
+    [posts, publish, fetchPosts, selectedStatus, page, selectedAccountId, targetForPost, liveStatus],
   );
-
-  const hasPendingPublications = posts.some((post) =>
-    post.status === PostStatus.PUBLISHING ||
-    (post.status === PostStatus.SCHEDULED && Boolean(post.publishingExecutionId)) ||
-    (post.threadsPostId && (post.commentStatus === "PENDING" || post.commentStatus === "POSTING")),
-  );
-
-  useEffect(() => {
-    if (!hasPendingPublications || loading) return;
-    const timer = setInterval(() => {
-      void fetchPosts(selectedStatus || undefined, page, undefined, selectedAccountId || undefined, true);
-    }, 3000);
-    return () => clearInterval(timer);
-  }, [hasPendingPublications, loading, fetchPosts, selectedStatus, page, selectedAccountId]);
 
   async function retryPublication(postId: string) {
+    if (liveStatus === "stale") return setActionNotice(staleNotice);
     try {
       await postsApi.retryPost(postId);
       setActionNotice("Publishing retry requested.");
@@ -383,6 +372,7 @@ export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }
   }
 
   async function retryComment(postId: string) {
+    if (liveStatus === "stale") return setActionNotice(staleNotice);
     try {
       await postsApi.retryComment(postId);
       setActionNotice("Comment retry queued.");
@@ -489,6 +479,16 @@ export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }
     setShowEditModal(true);
   }, [activeAccounts, selectedAccountId]);
 
+  const latestEdited = posts.find((post) => post._id === editingPost?._id);
+  const editConflict = editingPost && latestEdited && latestEdited.updatedAt !== editingPost.updatedAt ? {
+    message: "This post changed after you opened it. Your text is still here. The saved version is:",
+    latest: latestEdited.content,
+    choices: [
+      { label: "Keep my text", choose: () => setEditingPost(latestEdited) },
+      { label: "Use the saved version", choose: () => { setEditingPost(latestEdited); setEditVersion((version) => version + 1); } },
+    ],
+  } : undefined;
+
   const handleSavePost = useCallback(
     async (updatedPost: Partial<Post>) => {
       if (!editingPost) return;
@@ -529,14 +529,9 @@ export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }
   const handlePageChange = useCallback(
     (newPage: number) => {
       setSelectedPosts(new Set());
-      fetchPosts(
-        selectedStatus || undefined,
-        newPage,
-        undefined,
-        selectedAccountId || undefined,
-      );
+      setPage(newPage);
     },
-    [fetchPosts, selectedStatus, selectedAccountId],
+    [setPage],
   );
 
   const handlePageSizeChange = useCallback(
@@ -544,14 +539,9 @@ export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }
       setSelectedPosts(new Set());
       setPageSize(newSize);
       setLimit(newSize);
-      fetchPosts(
-        selectedStatus || undefined,
-        0,
-        newSize,
-        selectedAccountId || undefined,
-      );
+      setPage(0);
     },
-    [fetchPosts, selectedStatus, setLimit, selectedAccountId],
+    [setLimit, setPage],
   );
 
   // Export functionality
@@ -633,7 +623,7 @@ export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }
           {STATUS_FILTERS.map(({ value, label }) => (
             <Button key={value} aria-pressed={selectedStatus === value}
               variant={selectedStatus === value ? "default" : "outline"} size="sm"
-              onClick={() => { setSelectedPosts(new Set()); setSelectedStatus(value); }}>
+              onClick={() => { setSelectedPosts(new Set()); setPage(0); setSelectedStatus(value); }}>
               {label}
             </Button>
           ))}
@@ -820,6 +810,7 @@ export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }
           <ExcelImporter onClose={() => setShowImporter(false)}
             onImportComplete={async () => {
               handleAccountChange("");
+              setPage(0);
               setSelectedStatus(PostStatus.DRAFT);
               await fetchPosts(PostStatus.DRAFT);
             }} />
@@ -828,6 +819,8 @@ export function PostsList({ onConnectAccount }: { onConnectAccount: () => void }
         {/* Edit Post Modal */}
         {showEditModal && editingPost && (
           <EditPostModal
+            key={editVersion}
+            conflict={editConflict}
             post={editingPost}
             onClose={handleCloseEditModal}
             onSave={handleSavePost}

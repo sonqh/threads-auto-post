@@ -102,6 +102,8 @@ publishingExecution.index({ state: 1, queuedAt: 1, leaseUntil: 1 });
 publishingExecution.index({ state: 1, projectedAt: 1, finishedAt: 1 });
 
 publishingExecution.index({ commentState: 1, commentRetryAt: 1, commentLeaseUntil: 1 });
+// REQ-WAKE-002. Without this, the search for unprojected replies reads every reply ever posted.
+publishingExecution.index({ commentState: 1, commentProjectedAt: 1, updatedAt: 1 });
 
 export type PublishingExecutionDocument = HydratedDocument<PublishingExecutionData>;
 export const PublishingExecution = model("PublishingExecution", publishingExecution);

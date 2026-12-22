@@ -1,5 +1,5 @@
+import { afterDeskCommit } from "./deskTransaction.js";
 import { randomUUID } from "node:crypto";
-import { setTimeout as wait } from "node:timers/promises";
 import { isAxiosError } from "axios";
 import { log } from "../config/logger.js";
 import { CommentStatus, Post } from "../models/Post.js";
@@ -9,6 +9,7 @@ import {
 } from "../models/PublishingExecution.js";
 import { postQueue, requirePublishingQueueReady } from "../queue/postQueue.js";
 import { threadsAdapterForAccount, type PublishingAdapter } from "./PublishingService.js";
+import { shutdown, sleep } from "./shutdown.js";
 
 type CommentAdapter = Pick<PublishingAdapter, "waitForContainerStatus" | "sendContainerOnce" | "checkContainerStatus"> & {
   splitComment(text: string): string[];
@@ -16,7 +17,7 @@ type CommentAdapter = Pick<PublishingAdapter, "waitForContainerStatus" | "sendCo
 };
 
 const leaseMs = 15 * 60_000;
-const retryLimit = Math.max(0, Number.parseInt(process.env.COMMENT_MAX_RETRIES ?? "3", 10) || 0) + 1;
+export const retryLimit = Math.max(0, Number.parseInt(process.env.COMMENT_MAX_RETRIES ?? "3", 10) || 0) + 1;
 
 async function enqueueComment(execution: PublishingExecutionData) {
   requirePublishingQueueReady();
@@ -24,7 +25,7 @@ async function enqueueComment(execution: PublishingExecutionData) {
   const previous = await postQueue.getJob(jobId);
   if (previous) {
     const state = await previous.getState();
-    if (state !== "completed" && state !== "failed") return;
+    if (state !== "completed" && state !== "failed") return false;
     await previous.remove();
   }
   await postQueue.add("publish-comment", {
@@ -34,6 +35,7 @@ async function enqueueComment(execution: PublishingExecutionData) {
   }, {
     jobId, attempts: 1, removeOnComplete: { age: 3600 }, removeOnFail: { age: 86400 },
   });
+  return true;
 }
 
 type SendFailure = { message: string; retryable?: boolean; review?: boolean };
@@ -53,8 +55,9 @@ function failure(error: unknown): SendFailure {
 export class CommentPublishingService {
   constructor(
     private readonly adapterFor: (id?: string) => Promise<CommentAdapter> = threadsAdapterForAccount,
-    private readonly enqueue: (execution: PublishingExecutionData) => Promise<void> = enqueueComment,
-    private readonly pause: (ms: number) => Promise<unknown> = wait,
+    private readonly enqueue: (execution: PublishingExecutionData) => Promise<boolean | void> = enqueueComment,
+    private readonly pause: (ms: number) => Promise<unknown> = (ms) => sleep(ms, shutdown.signal),
+    private readonly stopping: AbortSignal = shutdown.signal,
   ) {}
 
   async enqueueInitial(execution: PublishingExecutionData): Promise<void> {
@@ -78,31 +81,8 @@ export class CommentPublishingService {
     );
     if (!execution) return false;
     await this.syncPost(execution);
-    await this.tryQueue(execution);
+    await afterDeskCommit(async () => { await this.tryQueue(execution); });
     return true;
-  }
-
-  async recover(now = new Date()): Promise<void> {
-    const retries = await PublishingExecution.find({
-      commentState: "FAILED", commentRetryAt: { $lte: now },
-    }).sort({ commentRetryAt: 1 }).limit(20);
-    await Promise.all(retries.map((execution) => this.retry(execution._id)));
-
-    const pending = await PublishingExecution.find({
-      projectedAt: { $ne: null },
-      $or: [
-        { commentState: "PENDING", $or: [
-          { commentQueuedAt: null }, { commentQueuedAt: { $lte: new Date(now.getTime() - 60_000) } },
-        ] },
-        { commentState: "POSTING", commentLeaseUntil: { $lte: now } },
-      ],
-    }).sort({ commentQueuedAt: 1 }).limit(20);
-    await Promise.all(pending.map((execution) => this.tryQueue(execution)));
-
-    const unprojected = await PublishingExecution.find({
-      commentState: { $in: ["POSTED", "FAILED", "REVIEW"] }, commentProjectedAt: null,
-    }).sort({ updatedAt: 1 }).limit(50);
-    await Promise.all(unprojected.map((execution) => this.syncTerminalState(execution)));
   }
 
   async process(executionId: string): Promise<void> {
@@ -134,11 +114,13 @@ export class CommentPublishingService {
       const prior = parts[index - 1]?.postedAt;
       if (prior) {
         const gap = prior.getTime() + 30_000 - Date.now();
-        if (gap > 0) await this.pause(gap);
+        if (gap > 0) await this.pause(gap).catch(() => undefined);
       }
+      if (this.stopping.aborted && !part.sendStartedAt) return this.release(execution);
       const outcome = await this.sendPart(execution, adapter, part, index);
       if (!outcome) return;
       if ("message" in outcome) {
+        if (this.stopping.aborted && !part.sendStartedAt) return this.release(execution);
         await this.finish(execution, outcome.review ? "REVIEW" : "FAILED", outcome);
         return;
       }
@@ -169,6 +151,7 @@ export class CommentPublishingService {
     } catch (error: unknown) {
       return failure(error);
     }
+    if (this.stopping.aborted) return { message: "The worker is shutting down." };
     part.sendStartedAt = new Date();
     if (!await this.checkpoint(execution, { [`commentParts.${index}`]: part })) return null;
 
@@ -194,6 +177,14 @@ export class CommentPublishingService {
       }
     }
     return { message: "Verify this comment on Threads before sending another reply.", review: true };
+  }
+
+  // The stopped part was not sent, so the interruption does not use up a retry.
+  private async release(execution: PublishingExecutionDocument) {
+    await PublishingExecution.updateOne({ _id: execution._id, commentLeaseId: execution.commentLeaseId }, {
+      $set: { commentState: "PENDING" }, $inc: { commentAttempts: -1 },
+      $unset: { commentLeaseId: 1, commentLeaseUntil: 1, commentQueuedAt: 1 },
+    });
   }
 
   private async checkpoint(execution: PublishingExecutionDocument, fields: Record<string, unknown>) {
@@ -228,7 +219,7 @@ export class CommentPublishingService {
     }
   }
 
-  private async syncTerminalState(execution: PublishingExecutionData) {
+  async syncTerminalState(execution: PublishingExecutionData) {
     await this.syncPost(execution);
     await PublishingExecution.updateOne({
       _id: execution._id, commentState: execution.commentState, commentAttempts: execution.commentAttempts,
@@ -252,21 +243,26 @@ export class CommentPublishingService {
     });
   }
 
-  private async tryQueue(execution: PublishingExecutionData) {
+  // REQ-WAKE-002. Restore the queue job of an accepted reply. The claim in process() decides who sends.
+  async tryQueue(execution: PublishingExecutionData): Promise<boolean> {
     let timer: NodeJS.Timeout | undefined;
     try {
-      await Promise.race([
+      const added = await Promise.race([
         this.enqueue(execution),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error("Queue unavailable")), 1_500);
         }),
       ]);
-      await PublishingExecution.updateOne({ _id: execution._id }, { $set: { commentQueuedAt: new Date() } });
+      if (added !== false || !execution.commentQueuedAt) {
+        await PublishingExecution.updateOne({ _id: execution._id }, { $set: { commentQueuedAt: new Date() } });
+      }
+      return true;
     } catch (error: unknown) {
       log.debug("Comment enqueue deferred", {
         executionId: execution._id,
         error: failure(error).message,
       });
+      return false;
     } finally {
       clearTimeout(timer);
     }

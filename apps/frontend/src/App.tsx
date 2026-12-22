@@ -4,6 +4,8 @@ import { PostsList } from "./components/PostsList";
 import { CredentialsPage } from "./pages/CredentialsPage";
 import { FileText, Activity, Key } from "lucide-react";
 import { AccountContextProvider } from "./context/AccountContextProvider";
+import { LiveIndicator } from "./live/LiveIndicator";
+import { LiveProvider } from "./live/LiveProvider";
 
 type TabType = "posts" | "control" | "settings";
 
@@ -45,7 +47,7 @@ function App() {
   }, []);
 
   return (
-    <AccountContextProvider>
+    <LiveProvider><AccountContextProvider>
       <div className="min-h-screen bg-background">
         <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-background focus:p-2">
           Skip to content
@@ -71,6 +73,7 @@ function App() {
                 </a>
               ))}
             </nav>
+            <LiveIndicator />
           </div>
         </header>
 
@@ -87,7 +90,7 @@ function App() {
         {/* Debug Panel */}
         {/* <SchedulerDebug /> */}
       </div>
-    </AccountContextProvider>
+    </AccountContextProvider></LiveProvider>
   );
 }
 

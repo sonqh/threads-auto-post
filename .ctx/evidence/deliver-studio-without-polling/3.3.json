@@ -1,0 +1,44 @@
+{
+  "at": "2026-12-22T14:15:36.292Z",
+  "bundle_chars": 8000,
+  "diff": [
+    "apps/frontend/mock/api.ts",
+    "apps/frontend/mock/desk.ts",
+    "apps/frontend/mock/store.ts",
+    "apps/frontend/src/components/EditPostModal.tsx",
+    "apps/frontend/src/components/PostsList.tsx",
+    "apps/frontend/src/components/ui/dialog.tsx",
+    "apps/frontend/src/lib/focusHeading.ts",
+    "apps/frontend/src/live/WorkspaceStream.ts",
+    "apps/frontend/src/studio-v2/Desk.tsx",
+    "apps/frontend/tests/desk.test.mjs",
+    "apps/frontend/tests/operator-workflow.test.mjs"
+  ],
+  "files": {
+    "apps/frontend/mock/api.ts": "d54ac4fd06b79b33369d1e7ed85dce9a10caf492c0cf2b3cda98e2fd932139e4",
+    "apps/frontend/mock/desk.ts": "b2a85f847a9992178fc78fb9b5a9516cbd5a8f165f25dec5df0c256d01b13c08",
+    "apps/frontend/mock/store.ts": "2c0585e7207ef95720b55d90e07273bedf9ec9f87b62c8528d109256d47f2997",
+    "apps/frontend/src/components/EditPostModal.tsx": "17226a24e32fb4db8481f02997a2c7c1e7d0ecbf199cea0fbb12d403abe35c59",
+    "apps/frontend/src/components/PostsList.tsx": "c00d24b5a43e838a9c0bfd9d29e1989c2ef62f7004e7153344b11876f67f6bf5",
+    "apps/frontend/src/components/ui/dialog.tsx": "22b87a72b2f6e64cd3112eb70d13a00a19ed9eac813807aaa2a400a987017fc4",
+    "apps/frontend/src/lib/focusHeading.ts": "8725d8fb4615d54dd022d39d761af69f000d228a5d0e042253b184f9f7429857",
+    "apps/frontend/src/live/WorkspaceStream.ts": "a286936460a8ae4251dc0031fd6bbcd406d36f33d26e71064a289c0c18617404",
+    "apps/frontend/src/studio-v2/Desk.tsx": "2d0339ed15159940c2a1aabf1b680c1912a146446d5131f04a7f5ebde51e2c5e",
+    "apps/frontend/tests/desk.test.mjs": "12b4ff4f57da62ab7344f9d8bd67aaff92e2a5474366107f195dd2a07742afd0",
+    "apps/frontend/tests/operator-workflow.test.mjs": "46beca8c867ed88ee1513ceba8e7bfe90eac6eedd8bca22f864c0c299400fa37"
+  },
+  "kind": "command",
+  "reqs": [
+    "REQ-DESK-004",
+    "REQ-DESK-003"
+  ],
+  "started_at": "2026-12-22T14:10:30.604Z",
+  "task": "deliver-studio-without-polling/3.3",
+  "tool_version": "0.8.0",
+  "verify": {
+    "command": "npm run build -w apps/frontend && npm run lint -w apps/frontend && npm run test:browser -w apps/frontend",
+    "exit": 0,
+    "stderr_tail": "[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.",
+    "stdout_sha256": "b8c85dc44797db44ee93f7fc8f815df5ffd9a9297a6bd5503e46ef61499acab4"
+  }
+}

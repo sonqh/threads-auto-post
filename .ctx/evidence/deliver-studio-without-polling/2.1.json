@@ -1,0 +1,49 @@
+{
+  "at": "2026-12-22T13:48:06.757Z",
+  "bundle_chars": 7569,
+  "diff": [
+    "apps/backend/src/index.ts",
+    "apps/backend/src/routes/desk.ts",
+    "apps/backend/src/routes/events.ts",
+    "apps/backend/src/services/ChangeSource.ts",
+    "apps/backend/src/services/WorkspaceEvents.ts",
+    "apps/backend/src/services/queueLifecycle.ts",
+    "apps/backend/tests/studio/events.studio.ts",
+    "apps/backend/tests/studio/setup.ts",
+    "apps/frontend/nginx.conf",
+    "openspec/changes/deliver-studio-without-polling/design.md",
+    "scripts/test-studio-isolated.sh",
+    "shared/events.d.ts"
+  ],
+  "files": {
+    "apps/backend/src/index.ts": "12f4b242eff781e73777934c9ef85dc1b0233e02c85d5cff00f2a5f973693702",
+    "apps/backend/src/routes/desk.ts": "0c3bd3bd77f76c6f44e11a8a51523ad342e5fd8e41d553623e6a5611d9e57704",
+    "apps/backend/src/routes/events.ts": "c5e0d8e4d361092c1c009a6a5c13f8302161f3ae7554b9e8777ced82610f91aa",
+    "apps/backend/src/services/ChangeSource.ts": "4c3f63efd805e8b2c5d7a6a20460f74b4236de039cc78f43a48660faf0e0c06e",
+    "apps/backend/src/services/WorkspaceEvents.ts": "efc0aeb0a5d1abd1a012ba072bb7b1c09ac90efff02af7af26c00614b4bbb2a2",
+    "apps/backend/src/services/queueLifecycle.ts": "aebbdcc0430de0d15cf97b9fa631d249ffa3bc1f1a08ca3d3ea5e4876f1b362a",
+    "apps/backend/tests/studio/events.studio.ts": "2a768edd796f1a55dc68e2246a8c9ab7eb5a25576aad9972fedfee877aa8d194",
+    "apps/backend/tests/studio/setup.ts": "8b608e0d5e87c0500e7b01ef80b6dd9ead1e566fd2586caf2f6a496ce8b6c540",
+    "apps/frontend/nginx.conf": "cafba4448dc37e968e6e11aa0cdff695bedb2526e3278154a6198a8050050459",
+    "openspec/changes/deliver-studio-without-polling/design.md": "734d114b295ea2279634a33384ffe8471bcf26f1ff1aeda472313a68e7790e6c",
+    "scripts/test-studio-isolated.sh": "05e51f77a1022849a0e849f0244b2ff9abdafd8e5cc754a8cc8b943381ee5a8d",
+    "shared/events.d.ts": "d78b2b711049056ac1618deea9d5a0823cf67e2d8106a270faad7ead8ede51d0"
+  },
+  "kind": "command",
+  "reqs": [
+    "REQ-PUSH-002",
+    "REQ-PUSH-003",
+    "REQ-PUSH-004",
+    "REQ-PUSH-005"
+  ],
+  "started_at": "2026-12-22T13:45:17.219Z",
+  "task": "deliver-studio-without-polling/2.1",
+  "tool_version": "0.8.0",
+  "verified_at": "2026-12-22T16:29:45.162Z",
+  "verify": {
+    "command": "npm run build -w apps/backend && npm run test:studio:isolated",
+    "exit": 0,
+    "stderr_tail": "",
+    "stdout_sha256": "70a116ffaf9b3a2f1d8ac83d31a1e1a9cd5e25de6b8a366ebeaeef5c2c32bebe"
+  }
+}

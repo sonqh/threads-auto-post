@@ -1,0 +1,86 @@
+{
+  "finishedAt": "2026-12-22T16:20:56.666Z",
+  "commit": "d7a7459",
+  "machine": {
+    "cpu": "Apple M4 Pro",
+    "cores": 14,
+    "memoryGb": 48
+  },
+  "versions": {
+    "node": "v24.22.1",
+    "mongodb": "9.0.8"
+  },
+  "workload": {
+    "posts": 10000,
+    "accounts": 10,
+    "streams": 10,
+    "readsPerSecond": 10,
+    "writesPerSecond": 5,
+    "warmup": 60,
+    "load": 600
+  },
+  "latencyMs": {
+    "list": {
+      "count": 2400,
+      "p50": 20,
+      "p95": 52,
+      "max": 63
+    },
+    "detail": {
+      "count": 1800,
+      "p50": 8,
+      "p95": 13,
+      "max": 29
+    },
+    "calendar": {
+      "count": 600,
+      "p50": 9,
+      "p95": 16,
+      "max": 22
+    },
+    "search": {
+      "count": 1200,
+      "p50": 22,
+      "p95": 50,
+      "max": 62
+    }
+  },
+  "errors": 0,
+  "freshnessMs": {
+    "count": 119,
+    "p50": 232,
+    "p95": 340,
+    "max": 357
+  },
+  "dispatchMs": {
+    "count": 59,
+    "p50": 18,
+    "p95": 31,
+    "max": 34,
+    "scheduled": 59,
+    "early": 0
+  },
+  "collectionScans": [],
+  "burst": {
+    "changes": 100,
+    "ms": 36,
+    "listReads": 1,
+    "detailReads": 1
+  },
+  "reconnects": {
+    "count": 100,
+    "leakedConnections": 0
+  },
+  "recovery": {
+    "startMs": 74,
+    "backlog": 120,
+    "enqueuedMs": 276
+  },
+  "sends": 69,
+  "repeatedSends": 0,
+  "apiMemoryMb": {
+    "start": 308,
+    "end": 311,
+    "max": 311
+  }
+}

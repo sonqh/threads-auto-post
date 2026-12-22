@@ -2,9 +2,11 @@ import { useAccountContext } from "@/hooks";
 import { CredentialsSetup } from "../components/CredentialsSetup";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
+import { useLiveScope } from "../live/useLive";
 import { TrashIcon, CheckCircle, AlertCircle } from "lucide-react";
 
 export const CredentialsPage = () => {
+  useLiveScope(undefined);
   const {
     accounts,
     loading,
@@ -16,7 +18,7 @@ export const CredentialsPage = () => {
   } = useAccountContext();
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm("Are you sure you want to remove this account?")) {
+    if (!window.confirm("Remove this account and its token? Its scheduled posts will fail.")) {
       return;
     }
 

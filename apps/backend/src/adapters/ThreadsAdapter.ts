@@ -6,12 +6,14 @@ import {
   CommentPublishResult,
 } from "./BasePlatformAdapter.js";
 import { log } from "../config/logger.js";
+import { sleep } from "../services/shutdown.js";
 
 interface ThreadsMediaContainer {
   id: string;
 }
 
-const containerRequest = { timeout: 30_000 };
+// Meta needs seconds to prepare media. Never ask more often than this.
+const readinessInterval = 5000;
 
 export class ThreadsAdapter extends BasePlatformAdapter {
   private userId: string;
@@ -19,7 +21,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
   private apiVersion: string;
   private baseUrl: string;
 
-  constructor(userId?: string, accessToken?: string) {
+  constructor(userId?: string, accessToken?: string, private readonly signal?: AbortSignal) {
     super();
     this.userId = userId || process.env.THREADS_USER_ID || "";
     this.accessToken = accessToken || process.env.THREADS_ACCESS_TOKEN || "";
@@ -324,7 +326,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
           text,
           access_token: this.accessToken,
         },
-        containerRequest,
+        { timeout: 30_000, signal: this.signal },
       );
       return response.data.id;
     } catch (error) {
@@ -354,7 +356,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
           reply_to_id: replyToId,
           access_token: this.accessToken,
         },
-        containerRequest,
+        { timeout: 30_000, signal: this.signal },
       );
       log.debug(`Comment container created: ${response.data.id}`);
       return response.data.id;
@@ -389,7 +391,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
       const response = await axios.post(
         `${this.baseUrl}/${this.userId}/threads`,
         payload,
-        containerRequest,
+        { timeout: 30_000, signal: this.signal },
       );
 
       log.debug("Image container created", {
@@ -421,7 +423,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
         text,
         access_token: this.accessToken,
       },
-      containerRequest,
+      { timeout: 30_000, signal: this.signal },
     );
     return response.data.id;
   }
@@ -457,7 +459,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
         const response = await axios.post(
           `${this.baseUrl}/${this.userId}/threads`,
           payload,
-          containerRequest,
+          { timeout: 30_000, signal: this.signal },
         );
         const childId = response.data.id;
         mediaContainerIds.push(childId);
@@ -475,7 +477,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
     log.debug(`Carousel child IDs: ${mediaContainerIds.join(", ")}`);
 
     // Wait briefly for all children to be processed (optional but recommended)
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await sleep(1000, this.signal);
 
     // Create carousel container
     log.debug("Creating carousel container");
@@ -488,7 +490,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
           text,
           access_token: this.accessToken,
         },
-        containerRequest,
+        { timeout: 30_000, signal: this.signal },
       );
       log.debug(`Carousel container created: ${response.data.id}`);
       return response.data.id;
@@ -591,7 +593,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
   /**
    * Check the status of a media container
    */
-  async checkContainerStatus(containerId: string): Promise<{
+  async checkContainerStatus(containerId: string, signal?: AbortSignal): Promise<{
     status: "EXPIRED" | "ERROR" | "FINISHED" | "IN_PROGRESS" | "PUBLISHED";
     errorMessage?: string;
   }> {
@@ -600,6 +602,7 @@ export class ThreadsAdapter extends BasePlatformAdapter {
         `${this.baseUrl}/${containerId}`,
         {
           timeout: 15_000,
+          signal,
           params: {
             fields: "status,error_message",
             access_token: this.accessToken,
@@ -619,36 +622,39 @@ export class ThreadsAdapter extends BasePlatformAdapter {
   }
 
   /**
-   * Wait for a container to be ready for publishing
+   * Wait for a container to be ready for publishing. The limit includes request time.
+   * Stop at a final status, a refused request, a shutdown or the limit. REQ-WAKE-003
    */
   async waitForContainerStatus(
     containerId: string, 
     timeoutMs: number = 300000 // 5 minutes default timeout (video processing can be slow)
   ): Promise<"FINISHED" | "PUBLISHED"> {
-    const startTime = Date.now();
-    const pollInterval = 5000; // Check every 5 seconds
+    const limit = new AbortController();
+    const timer = setTimeout(() => limit.abort(), timeoutMs);
+    const signal = this.signal ? AbortSignal.any([this.signal, limit.signal]) : limit.signal;
+    const endsAt = Date.now() + timeoutMs;
 
     log.debug("Waiting for Threads container", { containerId });
-
-    while (Date.now() - startTime < timeoutMs) {
-      const { status, errorMessage } = await this.checkContainerStatus(containerId);
-      
-      log.debug(` Container ${containerId} status: ${status}`);
-
-      if (status === "FINISHED" || status === "PUBLISHED") return status;
-
-      if (status === "ERROR") {
-        throw new Error(`Container creation failed: ${errorMessage || "Unknown error"}`);
+    try {
+      while (!signal.aborted) {
+        const result = await this.checkContainerStatus(containerId, signal).catch((error: unknown) => {
+          const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+          // A lost connection, a rate limit or a server error says nothing about the container.
+          if (signal.aborted || (axios.isAxiosError(error) && (!status || status === 429 || status >= 500))) return;
+          throw error;
+        });
+        if (result?.status === "FINISHED" || result?.status === "PUBLISHED") return result.status;
+        if (result?.status === "ERROR") {
+          throw new Error(`Container creation failed: ${result.errorMessage || "Unknown error"}`);
+        }
+        if (result?.status === "EXPIRED") throw new Error(`Container ${containerId} has expired`);
+        if (Date.now() + readinessInterval >= endsAt) break;
+        await sleep(readinessInterval, signal).catch(() => undefined);
       }
-
-      if (status === "EXPIRED") {
-         throw new Error(`Container ${containerId} has expired`);
-      }
-
-      // Wait before next check
-      await new Promise(resolve => setTimeout(resolve, pollInterval));
+    } finally {
+      clearTimeout(timer);
     }
-
+    if (this.signal?.aborted) throw new Error("The worker is shutting down");
     throw new Error(`Timeout waiting for container ${containerId} to be ready`);
   }
 }

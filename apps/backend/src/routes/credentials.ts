@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { isObjectIdOrHexString } from "mongoose";
 import { ThreadsService } from "../services/ThreadsService.js";
 import {
   ThreadsCredential,
@@ -220,7 +221,9 @@ router.post("/:userId/verify", async (req, res) => {
 });
 
 // Revoke credential
-router.delete("/:userId", async (req, res) => {
+router.delete("/:userId", async (req, res, next) => {
+  // The accounts screen sends the ID of the stored account. The last route deletes it.
+  if (isObjectIdOrHexString(req.params.userId)) return next();
   try {
     await threadsService.revokeCredential(req.params.userId);
     res.json({ message: "Credential revoked successfully" });
