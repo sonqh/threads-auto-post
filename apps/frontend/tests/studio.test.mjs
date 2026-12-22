@@ -5,7 +5,7 @@ import { createServer } from "vite";
 
 test("Studio keeps publishing actions scoped to mock posts and accounts", async t => {
   const server = await createServer({
-    configFile: "vite.mock.config.ts", logLevel: "silent",
+    configFile: "vite.mock.config.ts", cacheDir: "node_modules/.vite-studio-test", logLevel: "silent",
     server: { port: 0, hmr: false, watch: null },
   });
   t.after(() => server.close());

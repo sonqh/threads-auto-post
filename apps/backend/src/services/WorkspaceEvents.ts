@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Response } from "express";
+import type { ServerResponse } from "node:http";
 import type { EventResource, WorkspaceEvent } from "../../../../shared/events.js";
 import type { Change, ChangeListener } from "./ChangeSource.js";
 
@@ -17,7 +17,7 @@ interface Pending {
 }
 
 interface Client {
-  response: Response;
+  response: ServerResponse;
   accountId?: string;
   accounts: Set<string>;
   sequence: number;
@@ -47,7 +47,7 @@ export class WorkspaceEvents implements ChangeListener {
   get healthy() { return this.generation !== undefined; }
 
   // Registration is synchronous, so no change can fall between it and the ready event.
-  connect(response: Response, scope: ClientScope): boolean {
+  connect(response: ServerResponse, scope: ClientScope): boolean {
     if (this.clients.size >= maxClients) return false;
     const client: Client = { response, accountId: scope.accountId, accounts: new Set(scope.accounts), sequence: 0 };
     response.writeHead(200, {

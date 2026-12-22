@@ -1,5 +1,6 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback } from "react";
 import { postsApi } from "../lib/api";
+import { useLiveResource } from "../live/useLive";
 
 interface ScheduleConfig {
   pattern: "ONCE" | "WEEKLY" | "MONTHLY" | "DATE_RANGE";
@@ -44,38 +45,24 @@ export const useScheduler = () => {
   return { schedulePost, scheduling, error };
 };
 
-export const usePublishingProgress = (postId: string, pollInterval = 1000) => {
+const progressResources = ["detail"] as const;
+
+export const usePublishingProgress = (postId: string) => {
   const [progress, setProgress] = useState<PublishingProgress | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    const fetchProgress = async () => {
-      setLoading(true);
-      try {
-        const result = await postsApi.getPublishingProgress(postId);
-        setProgress(result as PublishingProgress);
-        // Stop polling if completed or failed
-        if (
-          result?.status &&
-          (result.status === "published" || result.status === "failed")
-        ) {
-          return; // Component will unmount or postId will change
-        }
-      } catch (err) {
-        console.error("Failed to fetch progress:", err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    // Fetch immediately
-    fetchProgress();
-
-    // Then poll periodically
-    const intervalId = setInterval(fetchProgress, pollInterval);
-
-    return () => clearInterval(intervalId);
-  }, [postId, pollInterval]);
+  const load = useCallback(async () => {
+    try {
+      setProgress(await postsApi.getPublishingProgress(postId));
+      return true;
+    } catch (err) {
+      console.error("Failed to fetch progress:", err);
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  }, [postId]);
+  useLiveResource(progressResources, load, { postId });
 
   return { progress, loading };
 };

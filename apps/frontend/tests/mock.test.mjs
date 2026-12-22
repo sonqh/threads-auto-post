@@ -4,7 +4,7 @@ import { createServer } from "vite";
 
 test("mock dev server isolates API calls and keeps edits in memory", async (t) => {
   const server = await createServer({
-    configFile: "vite.mock.config.ts", logLevel: "silent",
+    configFile: "vite.mock.config.ts", cacheDir: "node_modules/.vite-mock-test", logLevel: "silent",
     server: { port: 0, hmr: false, watch: null },
   });
   t.after(() => server.close());

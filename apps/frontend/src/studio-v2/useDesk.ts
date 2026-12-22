@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { addDays, startOfDay } from "date-fns";
 import { api } from "@/lib/api";
+import { useLiveResource, useLiveScope, useLiveState } from "@/live/useLive";
 import type { DeskPage, Folder } from "./contract";
 
 export interface Filters {
@@ -12,33 +13,46 @@ export interface Filters {
   day?: Date;
   focus?: string;
 }
+const resources = ["list", "calendar", "detail"] as const;
+
+// Waits for a pause in typing before the first read. Live reads that follow do not wait.
+function pause(ms: number) {
+  let done = !ms;
+  return async () => {
+    if (done) return;
+    await new Promise(resolve => setTimeout(resolve, ms));
+    done = true;
+  };
+}
 
 export function useDesk(filters: Filters) {
   const [result, setResult] = useState<{ filters: Filters; page: DeskPage }>();
   const [error, setError] = useState(false);
-  const [version, refresh] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    let timer: number;
+  const { refresh } = useLiveState();
+  useLiveScope(filters.account || undefined);
+  const load = useMemo(() => {
+    const typing = pause(filters.q ? 180 : 0);
     const { day, ...params } = filters;
-    async function load() {
+    return async (signal: AbortSignal) => {
+      await typing();
+      if (signal.aborted) return true;
       try {
-        const { data } = await api.get("/desk", {
-          signal: controller.signal,
+        const response = await api.get("/desk", {
+          signal,
           params: { ...params, ...(day && { start: +startOfDay(day), end: +addDays(startOfDay(day), 1) }) },
         });
-        if (controller.signal.aborted) return;
-        const page: DeskPage = data;
+        if (signal.aborted) return true;
+        const page: DeskPage = response.data;
         setResult({ page, filters });
         setError(false);
-        if (page.pending) timer = window.setTimeout(load, 1000);
+        return true;
       } catch {
-        if (!controller.signal.aborted) setError(true);
+        if (!signal.aborted) setError(true);
+        return false;
       }
-    }
-    timer = window.setTimeout(load, filters.q ? 180 : 0);
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [filters, version]);
+    };
+  }, [filters]);
+  useLiveResource(resources, load);
   return { page: result?.filters === filters ? result.page : undefined,
-    counts: result?.page.counts, error, reload: () => refresh(n => n + 1) };
+    counts: result?.page.counts, error, reload: refresh };
 }

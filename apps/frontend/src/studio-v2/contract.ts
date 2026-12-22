@@ -16,5 +16,4 @@ export interface DeskPage {
   offset: number;
   limit: number;
   upcoming: Entry[];
-  pending: boolean;
 }

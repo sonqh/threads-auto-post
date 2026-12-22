@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { format, isSameDay } from "date-fns";
 import {
   Activity, ArrowUpRight, AtSign, CalendarDays, ChevronRight, CircleAlert,
@@ -8,6 +8,7 @@ import {
 import { useAccountContext } from "@/hooks/useAccountContext";
 import { usePostList } from "@/hooks/usePostList";
 import { postsApi } from "@/lib/api";
+import { useLiveResource, useLiveScope } from "@/live/useLive";
 import type { Post } from "@/types";
 import { Modal } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,7 @@ import { Planner } from "./Planner";
 import { when } from "./when";
 
 const tabs = { ALL: "All posts", DRAFT: "Drafts", SCHEDULED: "Scheduled", PUBLISHED: "Published" };
+const resources = ["list"] as const;
 type Tab = keyof typeof tabs | "ATTENTION" | "PUBLISHING";
 const types = { TEXT: FileText, CAROUSEL: Images, IMAGE: Image, VIDEO: Video };
 const actions = {
@@ -48,7 +50,15 @@ export function Studio() {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
 
-  useEffect(() => { void fetchPosts(undefined, 0, 1000); }, [fetchPosts]);
+  useLiveScope(undefined);
+  useLiveResource(resources, useMemo(() => {
+    let loaded = false;
+    return async () => {
+      const ok = await fetchPosts(undefined, 0, 1000, undefined, loaded);
+      loaded ||= ok;
+      return ok;
+    };
+  }, [fetchPosts]));
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(""), 3500);

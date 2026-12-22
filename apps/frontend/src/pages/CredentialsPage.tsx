@@ -2,9 +2,11 @@ import { useAccountContext } from "@/hooks";
 import { CredentialsSetup } from "../components/CredentialsSetup";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
+import { useLiveScope } from "../live/useLive";
 import { TrashIcon, CheckCircle, AlertCircle } from "lucide-react";
 
 export const CredentialsPage = () => {
+  useLiveScope(undefined);
   const {
     accounts,
     loading,

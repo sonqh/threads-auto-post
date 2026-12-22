@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Connect } from "vite";
+import { WorkspaceEvents } from "../../backend/src/services/WorkspaceEvents.ts";
 import type { ScheduleConfig } from "../src/types.ts";
 import { seed, type MockPost } from "./fixtures.ts";
 import { deskPage, submit } from "./desk.ts";
@@ -7,6 +8,13 @@ import { monitor } from "./monitoring.ts";
 
 export function mockApi(): Connect.NextHandleFunction {
   let store: ReturnType<typeof seed>;
+  // The mock sends the same events as the API, so the pages need no other way to notice a change.
+  const hub = new WorkspaceEvents();
+  hub.queueChanged(true);
+  hub.live();
+  const changed = (accountId?: string, postId = "", moved = false) => hub.change({
+    kind: "post", id: postId, postId, accountId, moved, removed: false, awaitingQueue: false, bookkeeping: false,
+  });
   return async (req, res) => {
     const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
     store ??= seed(url.origin);
@@ -19,6 +27,12 @@ export function mockApi(): Connect.NextHandleFunction {
     };
     const unsupported = () => send({ error: "This action is unavailable in mock mode." }, 501);
     const limit = Number(searchParams.get("limit") ?? 50);
+    if (route === "GET /events") {
+      const accountId = searchParams.get("accountId") ?? undefined;
+      if (accountId && !accounts.some(a => a.id === accountId)) return send({ error: "Account unavailable" }, 403);
+      hub.connect(res, { accountId, accounts: accounts.map(a => a.id) });
+      return;
+    }
     if (route === "GET /desk") return send(deskPage(store, searchParams));
     if (route === "GET /credentials") return send(accounts);
     if (route === "GET /posts") {
@@ -56,7 +70,7 @@ export function mockApi(): Connect.NextHandleFunction {
 
     const command = /^POST \/desk\/([^/]+)\/(publish|retry|reply)$/.exec(route);
     if (command) {
-      const result = submit(store, command[1], command[2], body.updatedAt?.toString());
+      const result = submit(store, command[1], command[2], body.updatedAt?.toString(), changed);
       return result ? send(result, 202) : send({ error: "Post changed. Refresh before retrying." }, 409);
     }
     const updatedAt = new Date().toISOString();
@@ -69,10 +83,12 @@ export function mockApi(): Connect.NextHandleFunction {
         ...body, status: "DRAFT", _id: randomUUID(), createdAt: updatedAt, updatedAt,
       };
       posts.unshift(draft);
+      changed(draft.threadsAccountId, draft._id);
       return send(draft, 201);
     }
     if (route === "POST /excel/bulk-delete" && Array.isArray(body.postIds)) {
       store.posts = posts.filter(p => !body.postIds?.includes(p._id));
+      changed(undefined, "", true);
       return send({ success: true, deletedCount: posts.length - store.posts.length, message: "Deleted" });
     }
 
@@ -81,12 +97,18 @@ export function mockApi(): Connect.NextHandleFunction {
     const [, id, action] = match;
     const post = posts.find(p => p._id === id);
     if (!post) return send({ error: "Mock post not found" }, 404);
-    const update = (fields: Partial<MockPost>) => Object.assign(post, fields, { _id: id, updatedAt });
+    const update = (fields: Partial<MockPost>) => {
+      const owner = post.threadsAccountId;
+      Object.assign(post, fields, { _id: id, updatedAt });
+      changed(post.threadsAccountId, id, owner !== post.threadsAccountId);
+      return post;
+    };
     switch (`${req.method} ${action ?? ""}`.trim()) {
       case "GET": return send(post);
       case "PUT": return send(update(body));
       case "DELETE":
         posts.splice(posts.indexOf(post), 1);
+        changed(undefined, "", true);
         return send({ success: true });
       case "POST schedule": {
         const { accountIds, pattern, scheduledAt, ...options } = body;

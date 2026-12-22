@@ -51,25 +51,28 @@ export function deskPage({ posts, accounts }: Store, params: URLSearchParams): D
   const offset = (focus >= 0 ? Math.floor(focus / limit) : Math.min(requested, lastPage)) * limit;
   return {
     items: rows.slice(offset, offset + limit), counts, offset, limit, total: rows.length, upcoming,
-    pending: scoped.some(p => (p.running && p.publishingExecutionId?.startsWith("preview-")) || p.commentStatus === "POSTING"),
   };
 }
 
 // Simulate acceptance, dispatch and confirmation independently of browser polling.
-export function submit(store: Store, id: string, action: string, revision?: string) {
+export function submit(store: Store, id: string, action: string, revision: string | undefined,
+  changed: (accountId?: string, postId?: string) => void) {
   const post = store.posts.find(p => p._id === id);
   if (!post || post.updatedAt !== revision || project(post, store.accounts).command !== action) return null;
   const executionId = action === "reply" ? post.latestPublishedExecutionId
     : action === "retry" ? post.publishingExecutionId : "preview-" + randomUUID();
   const now = () => new Date().toISOString();
-  post.updatedAt = now();
+  const save = () => {
+    post.updatedAt = now();
+    changed(post.threadsAccountId, id);
+  };
   if (action === "reply") {
     post.commentStatus = "POSTING";
     delete post.commentError;
     setTimeout(() => {
       if (post.latestPublishedExecutionId !== executionId || post.commentStatus !== "POSTING") return;
       post.commentStatus = "POSTED";
-      post.updatedAt = now();
+      save();
     }, 3200).unref();
   } else {
     post.status = "PUBLISHING";
@@ -79,16 +82,19 @@ export function submit(store: Store, id: string, action: string, revision?: stri
     setTimeout(() => {
       if (post.publishingExecutionId !== executionId || post.status !== "PUBLISHING") return;
       post.publishingProgress = { status: "publishing", currentStep: "Sending to Threads" };
+      save();
     }, 2000).unref();
     setTimeout(() => {
       if (post.publishingExecutionId !== executionId || post.status !== "PUBLISHING") return;
       post.status = "PUBLISHED";
-      post.updatedAt = post.publishedAt = now();
+      post.publishedAt = now();
       post.latestPublishedExecutionId = executionId;
       post.threadsPostId = "threads-" + id;
       post.publishingProgress = { status: "published", completedAt: now() };
       post.commentStatus = post.comment ? "POSTED" : "NONE";
+      save();
     }, 5000).unref();
   }
+  save();
   return { accepted: true, executionId };
 }
