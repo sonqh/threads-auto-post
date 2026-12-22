@@ -45,6 +45,7 @@ export class WorkspaceEvents implements ChangeListener {
 
   get size() { return this.clients.size; }
   get healthy() { return this.generation !== undefined; }
+  get health() { return { events: this.healthy, queue: this.queueAvailable }; }
 
   // Registration is synchronous, so no change can fall between it and the ready event.
   connect(response: ServerResponse, scope: ClientScope): boolean {

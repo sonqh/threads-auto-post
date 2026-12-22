@@ -85,29 +85,6 @@ export class CommentPublishingService {
     return true;
   }
 
-  async recover(now = new Date()): Promise<void> {
-    const retries = await PublishingExecution.find({
-      commentState: "FAILED", commentRetryAt: { $lte: now },
-    }).sort({ commentRetryAt: 1 }).limit(20);
-    await Promise.all(retries.map((execution) => this.retry(execution._id)));
-
-    const pending = await PublishingExecution.find({
-      projectedAt: { $ne: null },
-      $or: [
-        { commentState: "PENDING", $or: [
-          { commentQueuedAt: null }, { commentQueuedAt: { $lte: new Date(now.getTime() - 60_000) } },
-        ] },
-        { commentState: "POSTING", commentLeaseUntil: { $lte: now } },
-      ],
-    }).sort({ commentQueuedAt: 1 }).limit(20);
-    await Promise.all(pending.map((execution) => this.tryQueue(execution)));
-
-    const unprojected = await PublishingExecution.find({
-      commentState: { $in: ["POSTED", "FAILED", "REVIEW"] }, commentProjectedAt: null,
-    }).sort({ updatedAt: 1 }).limit(50);
-    await Promise.all(unprojected.map((execution) => this.syncTerminalState(execution)));
-  }
-
   async process(executionId: string): Promise<void> {
     const now = new Date();
     const execution = await PublishingExecution.findOneAndUpdate({

@@ -47,5 +47,4 @@ done
 env REDIS_PASSWORD= NODE_ENV=test \
   MONGODB_URI="mongodb://$mongo_port/threads_test_${mongo:0:12}" \
   REDIS_HOST=127.0.0.1 REDIS_PORT="${redis_port##*:}" \
-  USE_EVENT_DRIVEN_SCHEDULER=true \
   npm run test:run -w apps/backend -- --no-file-parallelism "$@"

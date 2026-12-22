@@ -47,5 +47,5 @@ docker exec "$mongo" mongosh --quiet 'mongodb://127.0.0.1:27017/?directConnectio
 docker exec "$redis" redis-cli SET studio:owner "$run_id" | grep -qx OK
 export STUDIO_TEST_ID="$run_id" NODE_ENV=test REDIS_PASSWORD='' REDIS_HOST=127.0.0.1 REDIS_PORT="${redis_port##*:}"
 export MONGODB_URI="mongodb://$mongo_port/$database?replicaSet=studio&directConnection=true"
-export THREADS_ACCESS_TOKEN='' THREADS_USER_ID='' THREADS_REFRESH_TOKEN='' USE_EVENT_DRIVEN_SCHEDULER=true
+export THREADS_ACCESS_TOKEN='' THREADS_USER_ID='' THREADS_REFRESH_TOKEN=''
 npm run test:run -w apps/backend -- --config vitest.studio.ts --no-file-parallelism "$@"

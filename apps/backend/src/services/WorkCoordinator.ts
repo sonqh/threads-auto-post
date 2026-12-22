@@ -31,8 +31,6 @@ interface Row { _id: unknown; updatedAt?: Date }
 interface Retry { lane: string; attempts: number; at: number }
 
 export interface CoordinatorOptions {
-  // Observation reports the work that is due and never reserves, queues or changes it.
-  observe?: (lane: string, id: string) => void;
   publishing?: PublishingService;
   replies?: CommentPublishingService;
   sweepMs?: number;
@@ -105,6 +103,7 @@ export class WorkCoordinator implements ChangeListener {
     this.lanes = [schedules, ...recovery] as unknown as Lane<Row>[];
   }
 
+  get health() { return { events: this.isLive, queue: this.queueAvailable }; }
   get nextWakeAt() { return this.isLive ? this.earliest() : undefined; }
 
   live() {
@@ -261,7 +260,6 @@ export class WorkCoordinator implements ChangeListener {
     // An edited row starts again with a fresh set of attempts.
     const key = `${lane.name}:${String(row._id)}:${row.updatedAt?.getTime()}`;
     seen.add(key);
-    if (this.options.observe) return this.options.observe(lane.name, String(row._id));
     const retry = this.retries.get(key);
     if (retry && retry.at > Date.now()) return;
     try {

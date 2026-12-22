@@ -1,6 +1,7 @@
 import cors from "cors";
 import express from "express";
 
+import mongoose from "mongoose";
 import { connectDatabase } from "./config/database.js";
 import { appConfig } from "./config/env.js";
 import { log, logger } from "./config/logger.js";
@@ -13,6 +14,7 @@ import postsRouter from "./routes/posts.js";
 import { contentRouter } from "./routes/content.js";
 import { configuredSuggestionProvider, ContentSuggestionService } from "./services/ContentSuggestionService.js";
 import { ChangeSource } from "./services/ChangeSource.js";
+import { report } from "./services/readiness.js";
 import { watchQueue } from "./services/queueLifecycle.js";
 import { WorkspaceEvents } from "./services/WorkspaceEvents.js";
 
@@ -44,6 +46,14 @@ app.use("/api/accounts", accountsRouter);
 // Health check
 app.get("/health", (req, res) => {
   res.json({ status: "ok", timestamp: new Date().toISOString() });
+});
+
+// REQ-WAKE-004
+app.get("/ready", (_req, res) => {
+  const { status, body } = report({
+    database: mongoose.connection.readyState === mongoose.ConnectionStates.connected, ...workspaceEvents.health,
+  });
+  res.status(status).json(body);
 });
 
 // Start server

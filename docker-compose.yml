@@ -2,6 +2,8 @@ services:
   mongodb:
     image: docker.io/library/mongo:latest
     container_name: threads-mongodb
+    # Change streams need a replica set. One member has no failover.
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
     restart: unless-stopped
     ports:
       - "27018:27017"
@@ -20,7 +22,18 @@ services:
           cpus: '0.5'
           memory: 256M
     healthcheck:
-      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
+      # The first check creates the replica set. Later checks only ask for a writable primary.
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - |
+          try { rs.status() } catch (error) {
+            if (error.codeName !== "NotYetInitialized") throw error
+            rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "mongodb:27017" }] })
+          }
+          quit(db.hello().isWritablePrimary ? 0 : 1)
       interval: 10s
       timeout: 5s
       retries: 5
@@ -61,17 +74,22 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=3001
-      - MONGODB_URI=mongodb://mongodb:27017/threads-post-scheduler
+      - MONGODB_URI=mongodb://mongodb:27017/threads-post-scheduler?replicaSet=rs0
       - REDIS_HOST=redis
       - REDIS_PORT=6379
       - TZ=Asia/Ho_Chi_Minh
-      - USE_EVENT_DRIVEN_SCHEDULER=false
+      # Set to "true" to open /studio-v2. The API has no login, so keep it on a trusted network.
+      - STUDIO_TRUSTED_OPERATOR
       - CONTENT_LLM_URL
       - CONTENT_LLM_MODEL
       - CONTENT_LLM_API_KEY
     depends_on:
-      - mongodb
-      - redis
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # Longer than the time that PM2 gives the worker to finish an active send.
+    stop_grace_period: 60s
     volumes:
       - ./apps/backend/logs:/app/apps/backend/logs
     networks:
@@ -85,11 +103,12 @@ services:
           cpus: '0.5'
           memory: 256M
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
+      # The API and the worker run in this container. Both must be able to do their work.
+      test: ["CMD", "curl", "--fail-early", "-fsS", "http://localhost:3001/ready", "http://localhost:3003/ready"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 10s
+      start_period: 20s
 
   frontend:
     build:
@@ -112,7 +131,7 @@ services:
           cpus: '0.25'
           memory: 128M
     healthcheck:
-      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:3000/health"]
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:3000/health"]
       interval: 30s
       timeout: 10s
       retries: 3

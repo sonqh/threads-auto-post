@@ -202,20 +202,6 @@ export class PublishingService {
     }))._id;
   }
 
-  async recoverQueue(now = new Date()): Promise<void> {
-    const pending = await PublishingExecution.find({
-      $or: [
-        { state: "QUEUED", $or: [{ queuedAt: null }, { queuedAt: { $lte: new Date(now.getTime() - 60_000) } }] },
-        { state: "RUNNING", leaseUntil: { $lte: now } },
-      ],
-    }).sort({ queuedAt: 1 }).limit(50);
-    await Promise.all(pending.map((execution) => this.resume(execution)));
-    const unprojected = await PublishingExecution.find({
-      state: { $in: ["SUCCEEDED", "FAILED", "REVIEW"] }, projectedAt: null,
-    }).sort({ finishedAt: 1 }).limit(50);
-    await Promise.all(unprojected.map((execution) => this.project(execution)));
-  }
-
   // REQ-WAKE-002. Restore the queue job of an accepted execution. The claim in process() decides who sends.
   async resume(execution: PublishingExecutionData): Promise<boolean> {
     if (await this.reservePost(execution)) return this.tryEnqueue(execution);

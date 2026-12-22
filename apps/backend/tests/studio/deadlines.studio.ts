@@ -3,10 +3,8 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { Post, PostStatus, SchedulePattern, type IPost } from "../../src/models/Post.js";
 import { PublishingExecution } from "../../src/models/PublishingExecution.js";
 import { ChangeSource } from "../../src/services/ChangeSource.js";
-import { EventDrivenScheduler } from "../../src/services/EventDrivenScheduler.js";
 import { PostService } from "../../src/services/PostService.js";
 import { PublishingService, type PublishingAdapter } from "../../src/services/PublishingService.js";
-import { SchedulerService } from "../../src/services/SchedulerService.js";
 import { WorkCoordinator, type CoordinatorOptions } from "../../src/services/WorkCoordinator.js";
 
 const workers: { source: ChangeSource; coordinator: WorkCoordinator }[] = [];
@@ -116,31 +114,6 @@ it("advances each recurrence pattern exactly once", async () => {
   expect(local(next[0]!.scheduledAt!).getUTCDay()).toBe(1);
   expect(local(next[1]!.scheduledAt!).getUTCDate()).toBe(15);
   expect(coordinator.nextWakeAt).toBe(Math.min(...next.map((post) => post!.scheduledAt!.getTime())));
-});
-
-// Covers: REQ-WAKE-001
-it("observes the same due posts as both current schedulers and changes nothing", async () => {
-  const posts = await Promise.all([-5000, -1000, -10].map((ms) => schedule(inMs(ms))));
-  await schedule(inMs(60_000));
-  await schedule(inMs(-1000), { status: PostStatus.DRAFT });
-  const before = await Post.find().sort({ _id: 1 }).lean();
-  const seen = new Set<string>();
-  const accept = vi.spyOn(PublishingService.prototype, "accept");
-  await start({ observe: (_lane, id) => seen.add(id) });
-  const expected = posts.map((post) => String(post._id)).sort();
-  await vi.waitFor(() => expect([...seen].sort()).toEqual(expected));
-  await settle();
-  expect(accept).not.toHaveBeenCalled();
-  expect(await Post.find().sort({ _id: 1 }).lean()).toEqual(before);
-
-  for (const run of [
-    () => new SchedulerService().processScheduledPosts(), () => new EventDrivenScheduler().processDuePosts(),
-  ]) {
-    const taken: string[] = [];
-    accept.mockReset().mockImplementation(async (post) => { taken.push(String(post._id)); return {} as never; });
-    await run();
-    expect(taken.sort()).toEqual(expected);
-  }
 });
 
 // Covers: REQ-WAKE-001, REQ-PUSH-001, SCN-PUSH-001-1
