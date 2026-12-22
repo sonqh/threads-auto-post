@@ -1,25 +1,28 @@
-import { useState } from "react";
 import { addMonths, eachDayOfInterval, endOfMonth, endOfWeek, format, isSameDay, isSameMonth, isToday, startOfMonth, startOfWeek } from "date-fns";
 import { ChevronLeft, ChevronRight, Clock3 } from "lucide-react";
 import { when } from "./when";
-import type { Post } from "@/types";
 
-interface Props {
-  posts: Post[];
+export interface Upcoming {
+  _id: string;
+  content: string;
+  scheduledAt?: string | Date;
+  threadsAccountId?: string;
+}
+interface Props<T extends Upcoming> {
+  month: Date;
+  setMonth: (month: Date) => void;
+  count: (date: Date) => number;
+  upcoming: T[];
   accountName: (id?: string) => string;
   day: Date | null;
   choose: (day: Date | null) => void;
-  open: (post: Post) => void;
+  open: (post: T) => void;
 }
 
-export function Planner({ posts, accountName, day, choose, open }: Props) {
-  const [month, setMonth] = useState(() => startOfMonth(day ?? new Date()));
+export function Planner<T extends Upcoming>({ month, setMonth, count, upcoming, accountName, day, choose, open }: Props<T>) {
   const dates = eachDayOfInterval({
     start: startOfWeek(month), end: endOfWeek(endOfMonth(month)),
   });
-  const upcoming = posts.flatMap(post => post.status === "SCHEDULED" && post.scheduledAt
-    ? [{ post, date: new Date(post.scheduledAt) }] : [])
-    .sort((a, b) => a.date.getTime() - b.date.getTime());
   return <section className="planner" aria-label="Publishing calendar">
     <div className="month">
       <h2>{format(month, "MMMM yyyy")}</h2>
@@ -29,13 +32,13 @@ export function Planner({ posts, accountName, day, choose, open }: Props) {
     <div className="dates">
       {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map(label => <span key={label}>{label}</span>)}
       {dates.map(date => {
-        const count = upcoming.filter(item => isSameDay(date, item.date)).length;
+        const scheduled = count(date);
         const selected = !!day && isSameDay(date, day);
-        return <button key={+date} aria-label={format(date, "MMMM d, yyyy") + ", " + count + " scheduled"}
+        return <button key={+date} aria-label={format(date, "MMMM d, yyyy") + ", " + scheduled + " scheduled"}
           aria-pressed={selected} aria-current={isToday(date) ? "date" : undefined}
           className={isSameMonth(date, month) ? "" : "outside"}
           onClick={() => choose(selected ? null : date)}>
-          {date.getDate()}{count > 0 && <i />}
+          {date.getDate()}{scheduled > 0 && <i />}
         </button>;
       })}
     </div>
@@ -44,9 +47,9 @@ export function Planner({ posts, accountName, day, choose, open }: Props) {
     </div>
     <h2 className="up-next">Up next</h2>
     {!upcoming.length && <p>No posts scheduled. Pick a draft to schedule it.</p>}
-    {upcoming.slice(0, 4).map(({ post, date }) =>
+    {upcoming.map(post =>
       <button key={post._id} className="upcoming" onClick={() => open(post)}>
-        <strong><Clock3 />{when(date)}</strong>
+        <strong><Clock3 />{when(post.scheduledAt!)}</strong>
         <span>{post.content}</span>
         <small>{accountName(post.threadsAccountId)}</small>
       </button>)}

@@ -1,44 +1,62 @@
 import { useEffect, useState } from "react";
-import { format } from "date-fns";
+import { format, startOfMonth } from "date-fns";
 import {
   AtSign, CalendarDays, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, FilePenLine,
-  Layers, Menu, Plus, RefreshCw, Search, Send, Users, X, ArrowUpRight,
+  Layers, Menu, Plus, Search, Send, Users, X, ArrowUpRight,
 } from "lucide-react";
 import { Modal } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { EditPostModal } from "@/components/EditPostModal";
 import { SchedulerModal } from "@/components/SchedulerModal";
 import { useAccountContext } from "@/hooks/useAccountContext";
-import { usePostList } from "@/hooks/usePostList";
-import { api, getApiErrorMessage, postsApi } from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/api";
+import { LiveIndicator } from "@/live/LiveIndicator";
+import { useLiveState } from "@/live/useLive";
+import type { DeskAction, DeskDetail, Folder } from "../../../../shared/desk";
 import { Planner } from "../studio/Planner";
 import { when } from "../studio/when";
 import { Detail, Author } from "./Detail";
-import { labels, status, type Action } from "./presentation";
-import { useDesk, type Filters } from "./useDesk";
-import type { Entry, Folder } from "./contract";
+import { labels, status } from "./presentation";
+import { command, createDraft, pageSize, useCalendar, useDesk, type Filters } from "./useDesk";
 
 const folders = {
   ALL: ["All posts", Layers], ATTENTION: ["Needs attention", CircleAlert], PUBLISHING: ["In progress", Send],
   DRAFT: ["Drafts", FilePenLine], SCHEDULED: ["Scheduled", CalendarDays], PUBLISHED: ["Published", CheckCheck],
 } as const;
-const initial: Filters = { folder: "ATTENTION", q: "", type: "", offset: 0, account: "" };
+const initial: Filters = { folder: "ATTENTION", q: "", type: "", account: "", cursors: [] };
+const isMock = Boolean(import.meta.env.MOCK_STUDIO);
 
+function DeskCalendar({ account, day, accountName, choose, open }: {
+  account: string; day?: Date; accountName: (id?: string) => string; choose: (day: Date | null) => void; open: (id: string) => void;
+}) {
+  const [month, setMonth] = useState(() => startOfMonth(day ?? new Date()));
+  const { data, failure } = useCalendar(account, month);
+  return <div className="studio-popup">
+    {failure !== undefined && <p role="alert">Could not load the calendar.</p>}
+    <Planner month={month} setMonth={setMonth} count={date => data?.days[format(date, "yyyy-MM-dd")] ?? 0}
+      upcoming={data?.upcoming ?? []} accountName={accountName} day={day ?? null} choose={choose} open={post => open(post._id)} />
+  </div>;
+}
+
+// REQ-DESK-002, REQ-DESK-003, REQ-DESK-004
 export function Desk() {
-  const { accounts, error: accountError, fetchAccounts } = useAccountContext();
-  const { createPost, updatePost } = usePostList();
+  const { accounts, isInitialized, error: accountError, fetchAccounts } = useAccountContext();
+  const { status: liveStatus, queueAvailable, refresh } = useLiveState();
   const [filters, setFilters] = useState(initial);
-  const { page, counts, reload, error } = useDesk(filters);
   const [selected, select] = useState("");
+  const { page, failure, counts, detail, detailFailure } = useDesk(filters, selected);
   const [panel, setPanel] = useState<"folders" | "calendar" | "detail" | null>(null);
-  const [dialog, setDialog] = useState<{ post: Entry; action: Action }>();
+  const [dialog, setDialog] = useState<{ post: DeskDetail; action: DeskAction } | "new">();
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState("");
+  const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
-  const focused = page?.items.find(p => p._id === selected) ?? (selected ? undefined : page?.items[0]);
+  const live = liveStatus === "live";
   const active = accounts.filter(a => a.status === "ACTIVE");
-  const name = (id?: string) => accounts.find(a => a.id === id)?.accountName.replace("[Mock] ", "") ?? "Unassigned";
+  const name = (id?: string) => accounts.find(a => a.id === id)?.accountName.replace("[Mock] ", "") ?? "Unknown account";
   const account = filters.account || active[0]?.id;
+
+  // Keep the selection by ID. A later change to the list cannot move it to another post.
+  if (!selected && page?.items.length) select(page.items[0]._id);
 
   useEffect(() => {
     if (!notice) return;
@@ -47,62 +65,65 @@ export function Desk() {
   }, [notice]);
 
   function filter(change: Partial<Filters>) {
-    setFilters(current => ({ ...current, offset: 0, focus: undefined, ...change }));
+    setFilters(current => ({ ...current, cursors: [], ...change }));
     select(""); setPanel(null);
   }
-  function go(folder: Folder, day?: Date, focus?: string) {
-    filter({ folder, day, focus, q: "", type: "" });
-    if (focus) pick(focus);
+  function go(folder: Folder, day?: Date) {
+    filter({ folder, day, q: "", type: "" });
   }
   function pick(id: string) {
     select(id);
     setPanel(window.matchMedia("(max-width: 980px)").matches ? "detail" : null);
   }
-  function open(post: Entry, action: Action) {
-    setPanel(null); setFailure(""); setDialog({ post, action });
-  }
-  function close() { setDialog(undefined); }
-  function draft() {
-    open({ _id: "new-desk", content: "", imageUrls: [], status: "DRAFT", postType: "TEXT",
-      threadsAccountId: account, createdAt: new Date(), updatedAt: new Date(), running: false, review: false }, "edit");
-  }
-  function renderDialog({ post, action }: NonNullable<typeof dialog>) {
-    const id = post._id;
-    if (action === "edit") return <EditPostModal post={post} credentials={active} onClose={close}
+  function close() { setDialog(undefined); setProblem(""); }
+
+  function renderDialog(current: NonNullable<typeof dialog>) {
+    if (current === "new") return <EditPostModal credentials={active} onClose={close}
+      post={{ _id: "new-desk", content: "", imageUrls: [], status: "DRAFT", postType: "TEXT",
+        threadsAccountId: account, createdAt: new Date(), updatedAt: new Date() }}
       onSave={async data => {
-        const saved = id === "new-desk" ? await createPost(data) : await updatePost(id, data);
-        close(); filter({ ...initial, folder: "DRAFT", focus: saved._id, account: filters.account ? data.threadsAccountId ?? "" : "" });
+        const saved = await createDraft(data);
+        close();
+        filter({ ...initial, folder: "DRAFT", account: filters.account && (data.threadsAccountId ?? "") });
         pick(saved._id); setNotice("Draft saved");
+      }} />;
+    const { post, action } = current;
+    if (action === "edit") return <EditPostModal post={{ ...post, updatedAt: post.createdAt }} credentials={active} onClose={close}
+      onSave={async ({ threadsAccountId: targetAccountId, ...fields }) => {
+        await command(post, "edit", { fields, targetAccountId });
+        close(); setNotice("Draft saved");
+        if (filters.account && targetAccountId !== filters.account) filter({ account: targetAccountId });
+        select(post._id);
       }} />;
     if (action === "schedule") return <SchedulerModal onClose={close}
       fixedTargets={[{ accountName: name(post.threadsAccountId), count: 1 }]}
       onSchedule={async config => {
-        await postsApi.schedulePost(id, config);
-        close(); go("SCHEDULED", undefined, id); setNotice("Scheduled for " + when(config.scheduledAt));
+        try { await command(post, "schedule", { schedule: config }); }
+        catch (error: unknown) { throw new Error(getApiErrorMessage(error, "Could not save the schedule."), { cause: error }); }
+        close(); setNotice("Scheduled for " + when(config.scheduledAt));
       }} />;
+    // The server refuses an old revision. Tell the operator before the attempt.
+    const changed = !busy && detail?._id === post._id && detail.revision !== post.revision;
     async function confirm() {
       setBusy(true);
       try {
-        if (action === "cancel") {
-          await postsApi.cancelSchedule(id);
-          go("DRAFT", undefined, id); setNotice("Schedule cancelled. Returned to drafts.");
-        } else {
-          await api.post(`/desk/${id}/${action}`, { updatedAt: post.updatedAt });
-          go("ALL", undefined, id); setNotice(action === "reply" ? "Reply queued" : "Post queued");
-        }
+        const { accepted } = await command(post, action);
         close();
-      } catch (err: unknown) {
-        setFailure(getApiErrorMessage(err, "Could not confirm the result. Check the post before retrying."));
-        reload();
+        setNotice(accepted ? (action === "reply" ? "Reply accepted" : "Post accepted. Wait for the confirmation.") : "Post updated");
+      } catch (error: unknown) {
+        // The result can be unknown. Read the current state once and never send again automatically.
+        setProblem(getApiErrorMessage(error, "Could not confirm the result. Check the post before retrying."));
+        refresh();
       } finally { setBusy(false); }
     }
-    return <Modal title={labels[action]} description={name(post.threadsAccountId) + " · Mock workspace"} busy={busy} onClose={close}>
+    return <Modal title={labels[action]} description={name(post.threadsAccountId)} busy={busy} onClose={close}>
       <p className="whitespace-pre-wrap break-words">{action === "reply" ? post.comment : post.content}</p>
       {action === "reply" && <p className="mt-3 text-sm">Only the reply to {post.threadsPostId} will be sent.</p>}
-      {failure && <p className="mt-3 text-red-800" role="alert">{failure}</p>}
+      {(problem || changed || !live) && <p className="mt-3 text-red-800" role="alert">{problem ||
+        (changed ? "This post changed. Go back and review it." : "Live updates stopped. Go back and refresh the data.")}</p>}
       <div className="mt-6 flex justify-end gap-3">
         <Button disabled={busy} variant="outline" onClick={close}>Go back</Button>
-        <Button disabled={busy || !!failure} onClick={confirm}>{labels[action]}</Button>
+        <Button disabled={busy || !!problem || changed || !live} onClick={confirm}>{labels[action]}</Button>
       </div>
     </Modal>;
   }
@@ -114,28 +135,72 @@ export function Desk() {
         <Icon />{label}<span>{counts?.[key]}</span></button>;
     })}
     <button onClick={() => setPanel("calendar")}><CalendarDays />Calendar</button>
-    <a href="/studio">Studio v1<ArrowUpRight /></a>
+    <a href="/">Classic view<ArrowUpRight /></a>
     <a href="/?tab=control">Control center<ArrowUpRight /></a>
+    <a href="/?tab=settings">Manage accounts<ArrowUpRight /></a>
   </nav>;
-  const detail = focused && <Detail post={focused} name={name(focused.threadsAccountId)} act={action => open(focused, action)} />;
+  const inspector = detail
+    ? <Detail post={detail} name={name(detail.threadsAccountId)} live={live} queueAvailable={queueAvailable}
+      act={action => { setProblem(""); setDialog({ post: detail, action }); }} />
+    : <p className="hint">{detailFailure === 404 ? "This post is no longer in this view." :
+      detailFailure !== undefined ? "Could not load this post." : selected ? "Loading post…" : "No post selected"}</p>;
+  const first = filters.cursors.length * pageSize;
+
+  function renderList() {
+    if (failure === 404) return <div className="zero">Studio is turned off on this server.<a href="/">Open the classic view</a></div>;
+    if (failure === 403) return <div className="zero">This account is no longer available.
+      <button onClick={() => filter({ account: "" })}>Show all accounts</button><a href="/?tab=settings">Manage accounts</a></div>;
+    if (failure === 400) return <div className="zero">Search for whole words or a Threads ID.
+      <button onClick={() => filter({ q: "" })}>Clear search</button></div>;
+    if (isInitialized && !accountError && !accounts.length) return <div className="zero">No Threads account is connected.
+      <a href="/?tab=settings">Connect an account</a></div>;
+    if (!page) return failure === undefined && <p role="status">Loading posts…</p>;
+    if (!page.total) return <div className="zero">
+      <CheckCheck />{filters.folder === "ATTENTION" && !filters.type && !filters.q ? "Nothing needs attention" : "No matching posts"}
+      <button onClick={() => filter({ ...initial, account: filters.account, folder: "ALL" })}>Show all posts</button>
+    </div>;
+    return <>
+      <div className="results">
+        {page.items.map(post => {
+          const { text, tone } = status(post);
+          return <button className="item" key={post._id} aria-pressed={post._id === selected} onClick={() => pick(post._id)}>
+            <span className="line"><Author name={name(post.threadsAccountId)} /><time>{when(post.scheduledAt ?? post.createdAt)}</time></span>
+            <span className="excerpt">{post.content}</span>
+            <span className="line"><span className={"tag " + tone}>{text}</span>
+              {post.commentStatus === "FAILED" && post.threadsPostId && <small>Post published</small>}
+              <ChevronRight /></span>
+          </button>;
+        })}
+      </div>
+      <footer>{page.items.length ? `${first + 1}–${first + page.items.length} of ${page.total}` : "No more posts"}
+        <button aria-label="Previous page" disabled={!filters.cursors.length}
+          onClick={() => filter({ cursors: filters.cursors.slice(0, -1) })}><ChevronLeft /></button>
+        <button aria-label="Next page" disabled={!page.nextCursor}
+          onClick={() => page.nextCursor && filter({ cursors: [...filters.cursors, page.nextCursor] })}><ChevronRight /></button>
+      </footer>
+    </>;
+  }
+
+  const outage = failure === 0 || failure === 429 || (failure !== undefined && failure >= 500);
   return <div className="desk">
     <header>
       <button className="compact" aria-label="Open folders" onClick={() => setPanel("folders")}><Menu /></button>
-      <strong className="logo"><AtSign />Threads Studio</strong><span className="mock">Mock</span>
+      <strong className="logo"><AtSign />Threads Studio</strong>{isMock && <span className="mock">Mock</span>}
+      <LiveIndicator />
       <label className="accounts"><Users /><select aria-label="Account" value={filters.account}
         onChange={event => filter({ account: event.target.value })}>
         <option value="">All accounts</option>
         {accounts.map(a => <option key={a.id} value={a.id}>{name(a.id)}{a.status !== "ACTIVE" ? " (expired)" : ""}</option>)}
+        {filters.account && !accounts.some(a => a.id === filters.account) && <option value={filters.account}>Unavailable account</option>}
       </select></label>
-      <button title="Refresh" aria-label="Refresh posts" onClick={() => { reload(); setNotice("Refreshing posts…"); }}><RefreshCw /></button>
-      <button className="primary" disabled={!active.some(a => a.id === account)} onClick={draft}><Plus />New post</button>
+      <button className="primary" disabled={!active.some(a => a.id === account)} onClick={() => setDialog("new")}><Plus />New post</button>
     </header>
     <div className="columns">
       <aside>{nav}</aside>
       <main>
         <h1>{folders[filters.folder][0]}</h1>
         <div className="tools">
-          <label><Search /><input type="search" aria-label="Search posts" placeholder="Search posts, replies or IDs"
+          <label><Search /><input type="search" aria-label="Search posts" placeholder="Search words or a Threads ID" maxLength={120}
             value={filters.q} onChange={e => filter({ q: e.target.value })} /></label>
           <select aria-label="Post type" value={filters.type} onChange={e => filter({ type: e.target.value })}>
             <option value="">All types</option>
@@ -143,35 +208,20 @@ export function Desk() {
           </select>
         </div>
         {filters.day && <button onClick={() => filter({ day: undefined })}>{format(filters.day, "PPP")}<X /></button>}
-        {error || accountError ? <p role="alert">Unable to refresh. <button onClick={accountError ? fetchAccounts : reload}>Try again</button></p> :
-          !page ? <p role="status">Loading posts…</p> :
-          !page.total ? <div className="zero">
-            <CheckCheck />{filters.folder === "ATTENTION" && !filters.type && !filters.q ? "Nothing needs attention" : "No matching posts"}
-            <button onClick={() => filter({ ...initial, folder: "ALL" })}>Show all posts</button>
-          </div> : <>
-            <div className="results">
-              {page.items.map(post => <button className="item" key={post._id} aria-pressed={post === focused} onClick={() => pick(post._id)}>
-                <span className="line"><Author name={name(post.threadsAccountId)} /><time>{when(post.scheduledAt ?? post.createdAt)}</time></span>
-                <span className="excerpt">{post.content}</span>
-                <span className="line"><span className={"tag " + (post.review ? "review" : post.commentStatus === "FAILED" ? "reply-error" : post.status)}>{status(post)}</span>
-                  {post.commentStatus === "FAILED" && post.threadsPostId && <small>Post published</small>}
-                  <ChevronRight /></span>
-              </button>)}
-            </div>
-            <footer>{page.offset + 1}–{page.offset + page.items.length} of {page.total}
-              <button aria-label="Previous page" disabled={!page.offset} onClick={() => filter({ offset: page.offset - page.limit })}><ChevronLeft /></button>
-              <button aria-label="Next page" disabled={page.offset + page.limit >= page.total} onClick={() => filter({ offset: page.offset + page.limit })}><ChevronRight /></button>
-            </footer>
-          </>}
+        {queueAvailable === false && live && <p className="explain" role="status">
+          The queue is unavailable. Accepted posts stay saved and wait for it.</p>}
+        {(outage || accountError) && <p role="alert">Unable to refresh. <button
+          onClick={() => { if (accountError) void fetchAccounts(); refresh(); }}>Try again</button></p>}
+        {renderList()}
       </main>
-      <section className="inspector"><h2>Post details</h2>{!error && (detail ?? <p className="hint">{page?.total ? "Select a post to view its delivery." : "No post selected"}</p>)}</section>
+      <section className="inspector"><h2>Post details</h2>{inspector}</section>
     </div>
     {panel && <Modal title={panel === "calendar" ? "Calendar" : panel === "folders" ? "Workspace" : "Post details"}
-      description="Threads Studio · Mock" onClose={() => setPanel(null)}>
-      {panel === "calendar" ? <div className="studio-popup">
-        <Planner posts={page?.upcoming ?? []} accountName={name} day={filters.day ?? null} choose={date => go("SCHEDULED", date ?? undefined)}
-          open={p => { go("SCHEDULED", undefined, p._id); }} />
-      </div> : <div className="desk">{panel === "folders" ? nav : detail}</div>}
+      description="Threads Studio" onClose={() => setPanel(null)}>
+      {panel === "calendar"
+        ? <DeskCalendar account={filters.account} day={filters.day} accountName={name}
+          choose={date => go("SCHEDULED", date ?? undefined)} open={id => { go("SCHEDULED"); pick(id); }} />
+        : <div className="desk">{panel === "folders" ? nav : inspector}</div>}
     </Modal>}
     {dialog && renderDialog(dialog)}
     {notice && <p className="toast" role="status">{notice}</p>}

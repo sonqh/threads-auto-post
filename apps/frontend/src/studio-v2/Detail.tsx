@@ -1,8 +1,8 @@
-import { CheckCircle2, CircleAlert, CircleDashed, Clock3, CodeXml, Coffee, MessageCircle, Pencil, CalendarDays, Send } from "lucide-react";
+import type { ReactNode } from "react";
+import { CalendarDays, CheckCircle2, CircleAlert, CircleDashed, Clock3, CodeXml, Coffee, MessageCircle, Pencil, Send } from "lucide-react";
 import { when } from "../studio/when";
-import type { Entry } from "./contract";
-
-import { labels, status, type Action } from "./presentation";
+import type { DeskAction, DeskDetail } from "../../../../shared/desk";
+import { labels } from "./presentation";
 
 export function Author({ name }: { name: string }) {
   const coffee = name.includes("Cà phê");
@@ -10,14 +10,32 @@ export function Author({ name }: { name: string }) {
     {coffee ? <Coffee /> : <CodeXml />}</span>{name}</strong>;
 }
 
-export function Detail({ post, name, act }: { post: Entry; name: string; act: (action: Action) => void }) {
-  const live = !!post.threadsPostId;
-  const replyError = post.commentStatus === "FAILED";
-  const failed = post.status === "FAILED";
-  const draft = post.status === "DRAFT";
-  const scheduled = post.status === "SCHEDULED" && !post.running;
-  const Issue = failed || post.review ? CircleAlert : live ? CheckCircle2 : Clock3;
-  const Reply = replyError ? CircleAlert : post.commentStatus === "POSTED" ? CheckCircle2 : CircleDashed;
+const icons = { "": CheckCircle2, waiting: Clock3, later: CircleDashed, problem: CircleAlert };
+function Step({ tone, title, children }: { tone: keyof typeof icons; title: string; children?: ReactNode }) {
+  const Icon = icons[tone];
+  return <div className={tone === "later" ? "waiting" : tone}><Icon /><div><b>{title}</b>{children}</div></div>;
+}
+
+const patterns = { ONCE: "One time", WEEKLY: "Every week", MONTHLY: "Every month", DATE_RANGE: "Date range" };
+
+interface Props {
+  post: DeskDetail;
+  name: string;
+  queueAvailable?: boolean;
+  // The data is current, so the operator can act on it.
+  live: boolean;
+  act: (action: DeskAction) => void;
+}
+
+// REQ-DESK-003
+export function Detail({ post, name, queueAvailable, live, act }: Props) {
+  const { current, latest, scheduleConfig: schedule, allowedActions: actions } = post;
+  const sending = post.status === "PUBLISHING" || (post.status === "SCHEDULED" && !!current);
+  const waiting = sending && current?.state !== "RUNNING";
+  const delayed = waiting && queueAvailable === false;
+  const replying = post.commentStatus === "PENDING" || post.commentStatus === "POSTING";
+  const button = (action: DeskAction, icon: ReactNode, primary = false) => actions.includes(action) &&
+    <button className={primary ? "primary" : ""} disabled={!live} onClick={() => act(action)}>{icon}{labels[action]}</button>;
   return <div className="detail">
     <div className="thread">
       <Author name={name} />
@@ -29,31 +47,41 @@ export function Detail({ post, name, act }: { post: Entry; name: string; act: (a
     </div>
     <h3>Delivery</h3>
     <div className="track">
-      <div><CheckCircle2 /><div><b>Draft saved</b><small>{when(post.createdAt)}</small></div></div>
-      <div className={failed ? "problem" : live ? "" : "waiting"}>
-        <Issue /><div>
-          <b>{scheduled ? "Scheduled for " + when(post.scheduledAt!) : failed ? status(post) :
-            live ? "Published on Threads" : draft ? "Not scheduled" : post.publishingProgress?.currentStep ?? "Queued"}</b>
-          {live && <small>Threads ID · {post.threadsPostId}</small>}
-          {scheduled && <small>{post.scheduleConfig?.pattern === "ONCE" ? "One time" : post.scheduleConfig?.pattern} · {post.scheduleConfig?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone}</small>}
-          {post.error && <small>{post.error}</small>}
-        </div>
-      </div>
-      {post.comment && <div className={replyError ? "problem" : post.commentStatus === "POSTED" ? "" : "waiting"}>
-        <Reply /><div><b>{replyError ? "Reply failed" : post.commentStatus === "POSTED" ? "Reply sent" :
-          post.commentStatus === "POSTING" ? "Sending reply" : "Reply after publication"}</b>
-          {post.commentError && <small>{post.commentError}</small>}</div>
-      </div>}
+      <Step tone="" title="Draft saved"><small>{when(post.createdAt)}</small></Step>
+      {post.threadsPostId && <Step tone="" title="Published on Threads">
+        <small>Threads ID · {post.threadsPostId}</small>
+        {post.publishedAt && <small>{when(post.publishedAt)}</small>}
+      </Step>}
+      {post.threadsPostId && post.commentStatus !== "NONE" && (post.commentStatus === "FAILED"
+        ? <Step tone="problem" title="Reply failed">
+          {latest && <small>{latest.replyAttempts} {latest.replyAttempts === 1 ? "attempt" : "attempts"}</small>}
+        </Step>
+        : <Step tone={replying ? "waiting" : ""} title={post.commentStatus === "POSTED" ? "Reply sent" :
+          post.commentStatus === "POSTING" ? "Sending reply" : "Reply queued"} />)}
+      {sending && <Step tone="waiting" title={current?.state === "RUNNING" ? "Sending to Threads" :
+        current?.queuedAt ? "Waiting for the worker" : "Accepted"}>
+        {delayed ? <small>The queue is unavailable. This post is saved and will be sent when the queue returns.</small>
+          : waiting && !current?.queuedAt && <small>Waiting for the queue</small>}
+        {current?.occurrenceAt && <small>Planned for {when(current.occurrenceAt)}</small>}
+      </Step>}
+      {post.status === "SCHEDULED" && !sending && post.scheduledAt && <Step tone="waiting" title={"Scheduled for " + when(post.scheduledAt)}>
+        {schedule && <small>{patterns[schedule.pattern]}{schedule.timeZone && " · " + schedule.timeZone}</small>}
+      </Step>}
+      {post.status === "FAILED" && <Step tone="problem" title={post.review ? "Result unknown" : "Post failed"} />}
+      {post.status === "DRAFT" && <Step tone="later" title="Not scheduled" />}
+      {post.comment && !post.threadsPostId && <Step tone="later" title="Reply after publication" />}
     </div>
     {post.review && <p className="explain">Check {name} on Threads before taking any action. The {post.commentNeedsReview ? "reply" : "post"} may already be live.</p>}
-    {post.command === "reply" && <p className="explain">The original post is live. Only the failed reply will be sent again.</p>}
+    {actions.includes("reply") && <p className="explain">The original post is live. Only the failed reply will be sent again.</p>}
     {post.running && <p className="explain" role="status">Waiting for confirmation. No need to send again.</p>}
+    {!live && actions.length > 0 && <p className="explain">Actions return when the data is current.</p>}
     <div className="actions">
-      {draft && <button onClick={() => act("edit")}><Pencil />Edit draft</button>}
-      {scheduled && <button onClick={() => act("cancel")}>Cancel schedule</button>}
-      {post.command && <button className={draft ? "" : "primary"} onClick={() => act(post.command!)}>
-        <Send />{labels[post.command]}</button>}
-      {draft && post.command && <button className="primary" onClick={() => act("schedule")}><CalendarDays />Schedule</button>}
+      {button("edit", <Pencil />)}
+      {button("cancel", null)}
+      {button("publish", <Send />)}
+      {button("retry", <Send />, true)}
+      {button("reply", <Send />, true)}
+      {button("schedule", <CalendarDays />, true)}
     </div>
   </div>;
 }

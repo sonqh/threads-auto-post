@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { format, isSameDay } from "date-fns";
+import { format, isSameDay, startOfMonth } from "date-fns";
 import {
   Activity, ArrowUpRight, AtSign, CalendarDays, ChevronRight, CircleAlert,
   CodeXml, Coffee, FileText, Image, Images, Layers, ListFilter, Menu, MessageCircle,
@@ -44,6 +44,7 @@ export function Studio() {
   const [query, setQuery] = useState("");
   const [type, setType] = useState("");
   const [day, setDay] = useState<Date | null>(null);
+  const [month, setMonth] = useState(() => startOfMonth(new Date()));
   const [panel, setPanel] = useState<"menu" | "calendar" | null>(null);
   const [dialog, setDialog] = useState<{ post: Post; action: Action } | null>(null);
   const [notice, setNotice] = useState("");
@@ -111,7 +112,10 @@ export function Studio() {
     <a href="/?tab=settings">Manage accounts<ArrowUpRight /></a>
     <a className="classic" href="/">Classic view <ArrowUpRight /></a>
   </nav>;
-  const calendar = <Planner posts={scoped} accountName={name} day={day} choose={date => navigate("SCHEDULED", date)} open={open} />;
+  const upcoming = scoped.filter(p => p.status === "SCHEDULED" && p.scheduledAt)
+    .sort((a, b) => +new Date(a.scheduledAt!) - +new Date(b.scheduledAt!));
+  const calendar = <Planner month={month} setMonth={setMonth} upcoming={upcoming.slice(0, 4)}
+    count={date => upcoming.filter(p => isSameDay(date, new Date(p.scheduledAt!))).length} accountName={name} day={day} choose={date => navigate("SCHEDULED", date)} open={open} />;
 
   function renderDialog({ post, action }: NonNullable<typeof dialog>) {
     const id = post._id;

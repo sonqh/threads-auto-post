@@ -1,6 +1,6 @@
 import type { Post } from "../src/types.ts";
 
-export type MockPost = Post & { publishedAt?: string };
+export type MockPost = Post & { publishedAt?: string; revision: number };
 
 export function seed(origin: string) {
   const now = Date.now();
@@ -21,7 +21,7 @@ export function seed(origin: string) {
     const createdAt = minutes(-60 * (posts.length + 1));
     posts.push({
       _id: id, threadsAccountId: accounts[account].id, content, createdAt,
-      updatedAt: createdAt, postType: "TEXT", imageUrls: [], status: "DRAFT",
+      updatedAt: createdAt, revision: 0, postType: "TEXT", imageUrls: [], status: "DRAFT",
       ...(fields.status === "PUBLISHED" && {
         threadsPostId: `threads-${id}`, latestPublishedExecutionId: `run-${id}`,
         publishedAt: minutes(-posts.length * 30), updatedAt: minutes(-posts.length * 30),

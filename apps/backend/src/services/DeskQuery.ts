@@ -1,4 +1,5 @@
 import { allowedActions } from "./deskActions.js";
+import { retryLimit } from "./CommentPublishingService.js";
 import { createHash } from "node:crypto";
 import { Types, type FilterQuery } from "mongoose";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
@@ -188,6 +189,6 @@ export async function deskDetail(scope: DeskScope, id: string): Promise<DeskDeta
     allowedActions: [],
   };
   const active = scope.credentials.some(c => c._id.equals(detail.threadsAccountId) && c.status === "ACTIVE");
-  if (!p.publishingExecutionId || detail.current) detail.allowedActions = allowedActions(detail, active);
+  if (!p.publishingExecutionId || detail.current) detail.allowedActions = allowedActions(detail, active, retryLimit);
   return detail;
 }

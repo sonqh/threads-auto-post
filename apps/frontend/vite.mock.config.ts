@@ -14,9 +14,8 @@ export default defineConfig({
     },
     transformIndexHtml(html, context) {
       const path = context.originalUrl?.split("?")[0];
-      if (path === "/studio" || path === "/studio-v2") {
-        return html.replace("/src/main.tsx", `/src${path}/main.tsx`)
-          .replace("thread-auto-post", path === "/studio" ? "Threads Studio · Mock" : "Threads Studio v2 · Mock");
+      if (path === "/studio") {
+        return html.replace("/src/main.tsx", "/src/studio/main.tsx").replace("thread-auto-post", "Threads Studio · Mock");
       }
       return html.replace("<title>", "<title>[Mock] ");
     },

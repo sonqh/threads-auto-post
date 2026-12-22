@@ -1,8 +1,7 @@
 import type { DeskAction, DeskDetail } from "../../../../shared/desk.js";
-import { retryLimit } from "./CommentPublishingService.js";
 
 // REQ-DESK-002, REQ-DESK-003
-export function allowedActions(post: DeskDetail, active: boolean): DeskAction[] {
+export function allowedActions(post: DeskDetail, active: boolean, retryLimit: number): DeskAction[] {
   const actions: DeskAction[] = [];
   if (post.status === "SCHEDULED" && !post.current) actions.push("cancel");
   if (post.status === "DRAFT") actions.push("edit");

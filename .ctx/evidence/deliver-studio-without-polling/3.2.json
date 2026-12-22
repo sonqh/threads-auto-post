@@ -1,0 +1,58 @@
+{
+  "at": "2026-12-22T14:09:40.447Z",
+  "bundle_chars": 8068,
+  "diff": [
+    "apps/backend/src/services/DeskQuery.ts",
+    "apps/backend/src/services/deskActions.ts",
+    "apps/backend/tests/studio/contract.studio.ts",
+    "apps/frontend/mock/api.ts",
+    "apps/frontend/mock/desk.ts",
+    "apps/frontend/mock/fixtures.ts",
+    "apps/frontend/mock/store.ts",
+    "apps/frontend/src/main.tsx",
+    "apps/frontend/src/studio-v2/Desk.tsx",
+    "apps/frontend/src/studio-v2/Detail.tsx",
+    "apps/frontend/src/studio-v2/main.tsx",
+    "apps/frontend/src/studio-v2/presentation.ts",
+    "apps/frontend/src/studio-v2/useDesk.ts",
+    "apps/frontend/src/studio/Planner.tsx",
+    "apps/frontend/src/studio/Studio.tsx",
+    "apps/frontend/tests/desk.test.mjs",
+    "apps/frontend/vite.mock.config.ts"
+  ],
+  "files": {
+    "apps/backend/src/services/DeskQuery.ts": "4da931f503515748b015459f2d7f71e9acbfe159944a0ee97c678bdc186994bb",
+    "apps/backend/src/services/deskActions.ts": "a432e8a0488b1e7d0bf8be309fbaa3da7c2f350b88bcbf2b469d39a1665c81de",
+    "apps/backend/tests/studio/contract.studio.ts": "db3f0c7647723a1232fde54353024c6041f108b10e68cf7f106aae22ec383e84",
+    "apps/frontend/mock/api.ts": "ae1e7d68e94ee3a1444d9026766d156ef3a6f8be2cfbe7ad3e2607be180dff71",
+    "apps/frontend/mock/desk.ts": "d759456947bfcaada1924b9ee8af9af638efc27c7422925650b72ec2f4a050d5",
+    "apps/frontend/mock/fixtures.ts": "059fd5d49b8057c9bd6f979578a6096c040498530557d1898f07dd8446cba124",
+    "apps/frontend/mock/store.ts": "962951e8210bc8d3c571c3ab558c411c73a3112bac31f1e3472dea522bbffe8d",
+    "apps/frontend/src/main.tsx": "e51c32e64c35590ec3d5e687b60b17e5f18e50d8c0546b9527b9dd152a8c7a1f",
+    "apps/frontend/src/studio-v2/Desk.tsx": "9155926ec9faf5c10dca4a2ae2c4e72c02aedaf30b70cfeeaadcc7fd70d65ada",
+    "apps/frontend/src/studio-v2/Detail.tsx": "1a737e0512e849f862d4f07fd21e48250dc61cb4a47c1ec9962e5d56efdef5b9",
+    "apps/frontend/src/studio-v2/main.tsx": "f3a79edc436d78be1b6d058ddf50cd9a775ca0b007fbe148908a4fae6ea00b7e",
+    "apps/frontend/src/studio-v2/presentation.ts": "9bd91d82691267ea5701afd27b493770bcada7e61a09d768ec80192d638adf45",
+    "apps/frontend/src/studio-v2/useDesk.ts": "b8cecd271a55ea1a33ce48ddab72aaac9ba347f93eb6f45c18da434821aff32b",
+    "apps/frontend/src/studio/Planner.tsx": "985a20d949adad1bfb1d1e0a6c095571396cbff84ec32ed00702da76cf74ea7a",
+    "apps/frontend/src/studio/Studio.tsx": "79eed10799851ee7e7d0396dcfc5cb53a28ad4769eda6956efc149227035a1e0",
+    "apps/frontend/tests/desk.test.mjs": "3c9ec72a08b23afb32c250bf0fa87756d95e4f733fbe9da64048643fd185c0fe",
+    "apps/frontend/vite.mock.config.ts": "910e5e3f89b4a0390491eeffdfbd12b7d6ad0b5819c19447f4a7886fc867864b"
+  },
+  "kind": "command",
+  "reqs": [
+    "REQ-DESK-001",
+    "REQ-DESK-002",
+    "REQ-DESK-003",
+    "REQ-PUSH-005"
+  ],
+  "started_at": "2026-12-22T14:03:45.526Z",
+  "task": "deliver-studio-without-polling/3.2",
+  "tool_version": "0.8.0",
+  "verify": {
+    "command": "npm run build --workspaces && npm run lint -w apps/frontend && npm run test:browser -w apps/frontend && npm run test:studio:isolated",
+    "exit": 0,
+    "stderr_tail": "[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.",
+    "stdout_sha256": "8a80fbaf969014581d8920839b7770f81f53520cd30efcf9f277f85312505f43"
+  }
+}
