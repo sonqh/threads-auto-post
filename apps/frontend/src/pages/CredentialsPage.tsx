@@ -18,7 +18,7 @@ export const CredentialsPage = () => {
   } = useAccountContext();
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm("Are you sure you want to remove this account?")) {
+    if (!window.confirm("Remove this account and its token? Its scheduled posts will fail.")) {
       return;
     }
 
