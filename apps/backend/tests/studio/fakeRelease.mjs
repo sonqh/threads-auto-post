@@ -16,6 +16,7 @@ export class ThreadsAdapter {
   async checkContainerStatus() { return { status: "FINISHED" }; }
   async sendContainerOnce(container) {
     await mongoose.connection.collection("sends").insertOne({ container, release: process.env.RELEASE, at: new Date() });
+    await new Promise((resolve) => setTimeout(resolve, Number(process.env.SEND_MS) || 0));
     return "threads " + container;
   }
 }`;

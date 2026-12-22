@@ -1,7 +1,7 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
-import { createServer, type AddressInfo } from "node:net";
+import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Queue } from "bullmq";
@@ -49,6 +49,24 @@ async function freePort() {
   const { port } = server.address() as AddressInfo;
   await new Promise((resolve) => server.close(resolve));
   return port;
+}
+
+// Stands between a worker and one dependency, so that a test can take the dependency away.
+async function gate(host: string, port: number) {
+  const sockets = new Set<Socket>();
+  const server = createServer((client) => {
+    const target = connect(port, host);
+    for (const socket of [client, target]) {
+      sockets.add(socket);
+      socket.on("error", () => undefined).on("close", () => { sockets.delete(socket); client.destroy(); target.destroy(); });
+    }
+    client.pipe(target).pipe(client);
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  return {
+    port: (server.address() as AddressInfo).port,
+    close: () => { server.close(); for (const socket of sockets) socket.destroy(); },
+  };
 }
 
 // Each release runs as its own process with its real entry point.
@@ -156,4 +174,44 @@ it("moves to the new scheduler and back without a lost or repeated send", { time
   expect(log.slice(3)).toEqual(["current: four", "previous: five"]);
   expect(await PublishingExecution.countDocuments({ state: "SUCCEEDED" })).toBe(5);
   expect(await stored()).toEqual(before);
+});
+
+async function launchBehindGates(env: NodeJS.ProcessEnv = {}) {
+  const uri = new URL(process.env.MONGODB_URI!);
+  const database = await gate(uri.hostname, Number(uri.port));
+  const queue = await gate(process.env.REDIS_HOST!, Number(process.env.REDIS_PORT));
+  uri.port = String(database.port);
+  const worker = await launch("current", { MONGODB_URI: uri.href, REDIS_HOST: "127.0.0.1", REDIS_PORT: String(queue.port), ...env });
+  await worker.ready();
+  return { worker, database, queue };
+}
+
+// Covers: REQ-WAKE-002
+it("stops when both dependencies are gone", { timeout: 40_000 }, async () => {
+  const { worker, database, queue } = await launchBehindGates();
+  database.close();
+  queue.close();
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  const stoppedAt = Date.now();
+  expect(await worker.stop()).toBe(1);
+  expect(Date.now() - stoppedAt).toBeLessThan(10_000);
+  expect(worker.output()).toContain("Worker stopped before its connections closed");
+});
+
+// Covers: REQ-WAKE-002, SCN-WAKE-002-1
+it("saves the result of an active send before it stops without Redis", { timeout: 60_000 }, async () => {
+  const { worker, database, queue } = await launchBehindGates({ SEND_MS: "8000" });
+  await post("slow");
+  await vi.waitFor(async () => expect(await sends()).toContain("current: slow"), { timeout: 15_000, interval: 50 });
+  queue.close();
+  expect(await worker.stop()).toBe(1);
+  database.close();
+  expect(await PublishingExecution.findOne({ "snapshot.content": "slow" }).lean()).toMatchObject({ state: "SUCCEEDED", platformPostId: "threads slow" });
+
+  // The next worker finds the leftover job and does not send again.
+  const next = await launch("current");
+  await next.ready();
+  await published("slow");
+  expect(await next.stop()).toBe(0);
+  expect((await sends()).filter((send) => send.endsWith(": slow"))).toHaveLength(1);
 });

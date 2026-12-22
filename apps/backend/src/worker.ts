@@ -1,4 +1,4 @@
-import { UnrecoverableError, Worker } from "bullmq";
+import { UnrecoverableError, Worker, type Job } from "bullmq";
 import mongoose from "mongoose";
 import { connectDatabase, disconnectDatabase } from "./config/database.js";
 import { requireEventSource } from "./config/eventSource.js";
@@ -9,7 +9,7 @@ import { CommentStatus, Post } from "./models/Post.js";
 import { PublishingExecution } from "./models/PublishingExecution.js";
 import { publishingService } from "./services/PublishingService.js";
 import { commentPublishingService } from "./services/CommentPublishingService.js";
-import { shutdown } from "./services/shutdown.js";
+import { shutdown, sleep } from "./services/shutdown.js";
 import { ChangeSource } from "./services/ChangeSource.js";
 import { watchQueue } from "./services/queueLifecycle.js";
 import { WorkCoordinator } from "./services/WorkCoordinator.js";
@@ -34,8 +34,22 @@ interface PublishingJob {
   accountId?: string;
 }
 
+// The jobs that run now. BullMQ also counts a job that waits for Redis to accept its result.
+const active = new Set<Promise<unknown>>();
+
 // REQ-PUB-001
-const worker = new Worker<PublishingJob>("post-publishing", async (job) => {
+const worker = new Worker<PublishingJob>("post-publishing", (job) => {
+  const run = publish(job);
+  active.add(run);
+  return run.finally(() => active.delete(run));
+}, {
+  connection,
+  name: generation,
+  autorun: false,
+  ...publishingLimits,
+});
+
+async function publish(job: Job<PublishingJob>) {
   const { postId, accountId, commentOnlyRetry } = job.data;
   let { executionId } = job.data;
   if (commentOnlyRetry) {
@@ -66,12 +80,7 @@ const worker = new Worker<PublishingJob>("post-publishing", async (job) => {
   }
   if (result?.state === "SUCCEEDED") await commentPublishingService.enqueueInitial(result);
   return { executionId, success: result?.state === "SUCCEEDED", platformPostId: result?.platformPostId };
-}, {
-  connection,
-  name: generation,
-  autorun: false,
-  ...publishingLimits,
-});
+}
 
 worker.on("failed", (job, error) => {
   // PublishingService already records a persisted failure or review outcome.
@@ -89,8 +98,11 @@ worker.on("error", (error) => reportQueueError(worker.name, error));
 
 let shuttingDown = false;
 
+// PM2 kills the worker after 50 seconds.
+const stopLimitMs = 45_000;
+const closeLimitMs = 5000;
+
 async function stop() {
-  if (shuttingDown) return;
   shuttingDown = true;
   readiness.close();
   await stopWatchingQueue();
@@ -100,6 +112,15 @@ async function stop() {
   await worker.close();
   await disconnectDatabase();
   await connection.quit();
+}
+
+// REQ-WAKE-002. Closing a connection can wait forever for a dependency that is gone.
+// An active send still gets time to save its result. The next worker recovers everything else from MongoDB.
+async function abandon() {
+  do {
+    await Promise.allSettled(active);
+    await sleep(closeLimitMs);
+  } while (active.size);
 }
 
 // REQ-WAKE-004. Nothing is scheduled or sent before every check passes.
@@ -116,7 +137,11 @@ async function start() {
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
-    void stop().then(() => process.exit(0), () => process.exit(1));
+    if (shuttingDown) return;
+    void Promise.race([stop().then(() => true), abandon(), sleep(stopLimitMs)]).then((closed) => {
+      if (!closed) log.warn("Worker stopped before its connections closed", { activeJobs: active.size });
+      process.exit(closed ? 0 : 1);
+    }, () => process.exit(1));
   });
 }
 
