@@ -13,6 +13,7 @@ import { postQueue, requirePublishingQueueReady } from "../queue/postQueue.js";
 import { threadsService } from "./ThreadsService.js";
 import { nextScheduledOccurrence } from "./scheduleOccurrences.js";
 import { recoverLegacyPublishing } from "./recoverLegacyPublishing.js";
+import { shutdown } from "./shutdown.js";
 
 const leaseMs = 15 * 60_000;
 
@@ -39,7 +40,7 @@ export function publishingJobId(executionId: string): string {
 export async function threadsAdapterForAccount(accountId?: string): Promise<ThreadsAdapter> {
   if (!accountId) {
     const { THREADS_USER_ID: userId, THREADS_ACCESS_TOKEN: token } = process.env;
-    if (userId && token) return new ThreadsAdapter(userId, token);
+    if (userId && token) return new ThreadsAdapter(userId, token, shutdown.signal);
     throw new Error("Assign a Threads account to this post");
   }
 
@@ -48,7 +49,7 @@ export async function threadsAdapterForAccount(accountId?: string): Promise<Thre
   if (!credential?.threadsUserId || credential.status !== CredentialStatus.ACTIVE || !token) {
     throw new Error("The selected Threads account is unavailable. Check Accounts.");
   }
-  return new ThreadsAdapter(credential.threadsUserId, token);
+  return new ThreadsAdapter(credential.threadsUserId, token, shutdown.signal);
 }
 
 async function enqueueExecution(execution: PublishingExecutionData): Promise<boolean> {
@@ -81,6 +82,7 @@ export class PublishingService {
   constructor(
     private readonly adapterFor: AdapterFactory = threadsAdapterForAccount,
     private readonly enqueue: Enqueue = enqueueExecution,
+    private readonly stopping: AbortSignal = shutdown.signal,
   ) {}
 
   async accept(post: IPost, options: {
@@ -302,10 +304,12 @@ export class PublishingService {
         return this.reconcile(execution, adapter, undefined, true);
       }
     } catch (error: unknown) {
+      if (this.stopping.aborted) return this.release(execution);
       return this.finish(execution, "FAILED", message(error, "Threads could not prepare the post"),
         undefined, "container_preparation_failed");
     }
 
+    if (this.stopping.aborted) return this.release(execution);
     if (!await this.checkpoint(execution, { sendStartedAt: new Date() })) return null;
     execution.containerId = containerId;
     let platformPostId: string;
@@ -342,6 +346,14 @@ export class PublishingService {
         undefined, "published_id_missing")
       : this.finish(execution, "REVIEW", error ?? "Verify the post on Threads before retrying.",
         undefined, "send_unconfirmed");
+  }
+
+  // Nothing was sent, so the next worker continues with the same container.
+  private async release(execution: PublishingExecutionDocument) {
+    await PublishingExecution.updateOne({ _id: execution._id, leaseId: execution.leaseId, sendStartedAt: null }, {
+      $set: { state: "QUEUED" }, $unset: { leaseId: 1, leaseUntil: 1, queuedAt: 1 },
+    });
+    return null;
   }
 
   private async checkpoint(execution: PublishingExecutionDocument, fields: Partial<PublishingExecutionData>) {

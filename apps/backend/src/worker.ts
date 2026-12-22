@@ -2,12 +2,14 @@ import { UnrecoverableError, Worker } from "bullmq";
 import { connectDatabase, disconnectDatabase } from "./config/database.js";
 import { log, logger } from "./config/logger.js";
 import { createRedisConnection, reportQueueError } from "./config/redis.js";
+import { publishingLimits } from "./queue/limits.js";
 import { CommentStatus, Post } from "./models/Post.js";
 import { PublishingExecution } from "./models/PublishingExecution.js";
 import { eventDrivenScheduler } from "./services/EventDrivenScheduler.js";
 import { schedulerService } from "./services/SchedulerService.js";
 import { publishingService } from "./services/PublishingService.js";
 import { commentPublishingService } from "./services/CommentPublishingService.js";
+import { shutdown } from "./services/shutdown.js";
 import { ChangeSource } from "./services/ChangeSource.js";
 import { watchQueue } from "./services/queueLifecycle.js";
 import { WorkCoordinator } from "./services/WorkCoordinator.js";
@@ -67,11 +69,7 @@ const worker = new Worker<PublishingJob>("post-publishing", async (job) => {
 }, {
   connection,
   autorun: false,
-  concurrency: 5,
-  limiter: { max: 10, duration: 60_000 },
-  stalledInterval: 30_000,
-  maxStalledCount: 2,
-  lockDuration: 5 * 60_000,
+  ...publishingLimits,
 });
 
 const schedulerWorker = new Worker("scheduler-meta", async () => {
@@ -124,6 +122,7 @@ async function stop() {
   await stopWatchingQueue?.();
   await changes.stop();
   await coordinator.stop();
+  shutdown.abort();
   await Promise.allSettled([worker.close(), schedulerWorker.close()]);
   await disconnectDatabase();
   await connection.quit();

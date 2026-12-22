@@ -1,6 +1,5 @@
 import { afterDeskCommit } from "./deskTransaction.js";
 import { randomUUID } from "node:crypto";
-import { setTimeout as wait } from "node:timers/promises";
 import { isAxiosError } from "axios";
 import { log } from "../config/logger.js";
 import { CommentStatus, Post } from "../models/Post.js";
@@ -10,6 +9,7 @@ import {
 } from "../models/PublishingExecution.js";
 import { postQueue, requirePublishingQueueReady } from "../queue/postQueue.js";
 import { threadsAdapterForAccount, type PublishingAdapter } from "./PublishingService.js";
+import { shutdown, sleep } from "./shutdown.js";
 
 type CommentAdapter = Pick<PublishingAdapter, "waitForContainerStatus" | "sendContainerOnce" | "checkContainerStatus"> & {
   splitComment(text: string): string[];
@@ -56,7 +56,8 @@ export class CommentPublishingService {
   constructor(
     private readonly adapterFor: (id?: string) => Promise<CommentAdapter> = threadsAdapterForAccount,
     private readonly enqueue: (execution: PublishingExecutionData) => Promise<boolean | void> = enqueueComment,
-    private readonly pause: (ms: number) => Promise<unknown> = wait,
+    private readonly pause: (ms: number) => Promise<unknown> = (ms) => sleep(ms, shutdown.signal),
+    private readonly stopping: AbortSignal = shutdown.signal,
   ) {}
 
   async enqueueInitial(execution: PublishingExecutionData): Promise<void> {
@@ -136,11 +137,13 @@ export class CommentPublishingService {
       const prior = parts[index - 1]?.postedAt;
       if (prior) {
         const gap = prior.getTime() + 30_000 - Date.now();
-        if (gap > 0) await this.pause(gap);
+        if (gap > 0) await this.pause(gap).catch(() => undefined);
       }
+      if (this.stopping.aborted && !part.sendStartedAt) return this.release(execution);
       const outcome = await this.sendPart(execution, adapter, part, index);
       if (!outcome) return;
       if ("message" in outcome) {
+        if (this.stopping.aborted && !part.sendStartedAt) return this.release(execution);
         await this.finish(execution, outcome.review ? "REVIEW" : "FAILED", outcome);
         return;
       }
@@ -171,6 +174,7 @@ export class CommentPublishingService {
     } catch (error: unknown) {
       return failure(error);
     }
+    if (this.stopping.aborted) return { message: "The worker is shutting down." };
     part.sendStartedAt = new Date();
     if (!await this.checkpoint(execution, { [`commentParts.${index}`]: part })) return null;
 
@@ -196,6 +200,14 @@ export class CommentPublishingService {
       }
     }
     return { message: "Verify this comment on Threads before sending another reply.", review: true };
+  }
+
+  // The stopped part was not sent, so the interruption does not use up a retry.
+  private async release(execution: PublishingExecutionDocument) {
+    await PublishingExecution.updateOne({ _id: execution._id, commentLeaseId: execution.commentLeaseId }, {
+      $set: { commentState: "PENDING" }, $inc: { commentAttempts: -1 },
+      $unset: { commentLeaseId: 1, commentLeaseUntil: 1, commentQueuedAt: 1 },
+    });
   }
 
   private async checkpoint(execution: PublishingExecutionDocument, fields: Record<string, unknown>) {
