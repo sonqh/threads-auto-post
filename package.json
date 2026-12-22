@@ -14,7 +14,8 @@
     "install:all": "npm install && cd apps/frontend && npm install && cd ../backend && npm install",
     "cleanup-stuck-posts": "cd apps/backend && tsx src/scripts/cleanupStuckPosts.ts",
     "test:integration:isolated": "bash scripts/test-integration-isolated.sh",
-    "test:studio:isolated": "bash scripts/test-studio-isolated.sh"
+    "test:studio:isolated": "bash scripts/test-studio-isolated.sh",
+    "test:studio:performance": "bash scripts/test-studio-performance.sh"
   },
   "devDependencies": {
     "spec-ctx": "0.8.0",
