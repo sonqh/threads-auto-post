@@ -41,14 +41,14 @@
     "apps/backend/src/services/WorkspaceEvents.ts": "efc0aeb0a5d1abd1a012ba072bb7b1c09ac90efff02af7af26c00614b4bbb2a2",
     "apps/backend/src/services/generation.ts": "1e05fa9cb70e0a4912e05a463ff7e18c98a22d7bc7a1162d06b3e2a2fe2348b9",
     "apps/backend/src/services/readiness.ts": "27538833c040ca01e798126112c512538496dacf895380eaee825dacfa88c2d7",
-    "apps/backend/src/worker.ts": "2d703ebd966340befd8978e07a3ed30a941801ac29032a5e38ef1496bddd9ac6",
+    "apps/backend/src/worker.ts": "0c311567c5981aefe8173117233916e5af5fb8e676f67cb37ecd2cd2108ee2da",
     "apps/backend/tests/integration/ContentSuggestionService.test.ts": "77e4a51333b354305ddf41639728d273bbc8e898926656f16f37200d02c391a6",
     "apps/backend/tests/integration/PostService.test.ts": "515921ffb6adfa99516f8848f0640c9b2f201eb7c048040e99acf3e8a6bf405a",
     "apps/backend/tests/integration/PublishingService.test.ts": "ab18e6fc14bf99fe96d732625c1a0ee5c97602834d601db7edbded922f682e0b",
     "apps/backend/tests/integration/setup.ts": "ec25997af33ceabb4119fb9b6a64c51bf0737c6636a08aab3ea073dfcadaf5b9",
-    "apps/backend/tests/studio/cutover.studio.ts": "b74579efadf8eeaf0e3091760a0f3d380b35801a77bdb3f875599a4e633e2d31",
+    "apps/backend/tests/studio/cutover.studio.ts": "10ef011a72f15565304d8ef0d195fa02b1d7392a886bd9e3170e59dbac819221",
     "apps/backend/tests/studio/deadlines.studio.ts": "ea3db7795096bf3be64ed0dc10e018db7f9f199ffd53ced07e70361918405a87",
-    "apps/backend/tests/studio/fakeRelease.mjs": "518c0dbb08c98b7ec1870eb1a15f9dc8330fa1a5d2bd6c5dc0f720b1cdb28b5a",
+    "apps/backend/tests/studio/fakeRelease.mjs": "c0c75a54129e15f71337d9db8374ee71a9ec5b7a5c2fb60eda957779cfa1ade4",
     "docker-compose.yml": "44a759e87f5ac8f936fb02aa14dc0ed77d61b9f5f853b8c6ceae52117f869cf4",
     "scripts/test-integration-isolated.sh": "361a044ec780c02028b322b0e0c2452a5b310036ae39006c28190494c6a8fb68",
     "scripts/test-studio-isolated.sh": "05e51f77a1022849a0e849f0244b2ff9abdafd8e5cc754a8cc8b943381ee5a8d"
@@ -63,10 +63,11 @@
   "started_at": "2026-12-22T14:15:36.821Z",
   "task": "deliver-studio-without-polling/4.1",
   "tool_version": "0.8.0",
+  "verified_at": "2026-12-22T16:29:45.162Z",
   "verify": {
     "command": "npm run build --workspaces && npm run test:studio:isolated && npm run test:integration:isolated",
     "exit": 0,
     "stderr_tail": "[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.",
-    "stdout_sha256": "e8304b4a34dded068792c20d5558fe65a5a99cccfc5b59d33b1dd6b24f4cd875"
+    "stdout_sha256": "547fa1787150ccb3d49a0c4c55912c67d014dc99ddaa1555f6848638732aa4b7"
   }
 }

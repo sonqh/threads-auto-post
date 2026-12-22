@@ -17,15 +17,15 @@
   ],
   "files": {
     "apps/backend/src/models/Post.ts": "dd324ab5b3dea83cbeffafeb438ae1dd993449b79ac39bc9f70335de7070e115",
-    "apps/backend/src/routes/desk.ts": "cb1c2f995f0b2699b6264de82fc8b2604c5a716d31f23f60bc107ae9599ff7ec",
+    "apps/backend/src/routes/desk.ts": "0c3bd3bd77f76c6f44e11a8a51523ad342e5fd8e41d553623e6a5611d9e57704",
     "apps/backend/src/routes/parseSchedule.ts": "ca9ee37d8636f3a0a60313fbd44ccf25cecf7dd8e602fd58dd59dde00112af5b",
     "apps/backend/src/routes/posts.ts": "50d048c36aa076543b556537820d107cf9d75749e53f2bbf20c2334ac9249664",
-    "apps/backend/src/services/CommentPublishingService.ts": "8d8bfb828e9224c44105df062d5ae9882f75e7a923aa5c90eab60a8c55c91750",
+    "apps/backend/src/services/CommentPublishingService.ts": "199dc529c2be6dfe8b613e282f1ff8819f22ccaf94fd2f9221e39be308fa9002",
     "apps/backend/src/services/DeskCommand.ts": "9fd4eaa0219087a3750d633b8592a220a9861b95b40d4063c1d006450027e74a",
-    "apps/backend/src/services/DeskQuery.ts": "3eab0db9f712fd3e039a5c153021e29c7205335b2216250556c200d3933fbfce",
-    "apps/backend/src/services/PostService.ts": "90cff0c89593673a511914c969a4574242f52a524ffd49351ac09333a098684a",
-    "apps/backend/src/services/PublishingService.ts": "a7c9a109ec311cd96e87d27046a7e01024a339c05be4e62e43e396dff26e8bcd",
-    "apps/backend/src/services/deskActions.ts": "aada5761838b5e6519c8b269761f3ebb5b047ad5aa03d42c80710bdcdd6ee27b",
+    "apps/backend/src/services/DeskQuery.ts": "4da931f503515748b015459f2d7f71e9acbfe159944a0ee97c678bdc186994bb",
+    "apps/backend/src/services/PostService.ts": "a99709a1babd4dff469396f9f0338cca1821596caeb8b8b777269652f6571952",
+    "apps/backend/src/services/PublishingService.ts": "3ff66c6b757f527a56da86790d7971b8e7a345d22cd7d9b070ef2a15499a7035",
+    "apps/backend/src/services/deskActions.ts": "a432e8a0488b1e7d0bf8be309fbaa3da7c2f350b88bcbf2b469d39a1665c81de",
     "apps/backend/src/services/deskTransaction.ts": "47288fd80991c2caac9fb296bca2330b134ca02ef5ff88c7463af6e5a77a11cd",
     "apps/backend/tests/studio/commands.studio.ts": "cf286d2a54b1f1679d6f9a29402a9d44c9ce17ae5293966c2e9a7f8fcbc59b35"
   },
@@ -37,10 +37,11 @@
   "started_at": "2026-12-20T10:14:08.874Z",
   "task": "deliver-studio-without-polling/1.3",
   "tool_version": "0.8.0",
+  "verified_at": "2026-12-22T16:29:45.162Z",
   "verify": {
     "command": "npm run build -w apps/backend && npm run test:studio:isolated && npm run test:integration:isolated",
     "exit": 0,
-    "stderr_tail": " Container threads-mongodb Running \n Container threads-mongodb Waiting \n Container threads-mongodb Healthy \n(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:\n  - `__dirname` (vitest.config.ts:15:25). Use `import.meta.dirname` instead\nSet `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.",
-    "stdout_sha256": "0f8f78717d6dfd9f852b0b6881698a974ed70f1756e88c280641391b8425ab56"
+    "stderr_tail": "",
+    "stdout_sha256": "06baa5caf9203c7d2407fe9d0cd5851c3a567593f2138b825c5fa1f881618164"
   }
 }

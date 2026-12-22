@@ -14,11 +14,11 @@
   "files": {
     "apps/backend/src/adapters/ThreadsAdapter.ts": "eed4d86716adec3743360619cc9da1c530d88b625f5265af374bd25ff566e713",
     "apps/backend/src/queue/limits.ts": "8232cfeb57e821b795beae67ed007dbcdede9ff44ca3cb539696762e8e5dde7d",
-    "apps/backend/src/services/CommentPublishingService.ts": "4f88a457fddf5ab446b7191217139a3124e9cf824100c53af245f853187b3c4e",
-    "apps/backend/src/services/PublishingService.ts": "61f021b1d08df924fb8d8bfe5196a440c31a70e8036b143dffbf521a10e74d00",
+    "apps/backend/src/services/CommentPublishingService.ts": "199dc529c2be6dfe8b613e282f1ff8819f22ccaf94fd2f9221e39be308fa9002",
+    "apps/backend/src/services/PublishingService.ts": "3ff66c6b757f527a56da86790d7971b8e7a345d22cd7d9b070ef2a15499a7035",
     "apps/backend/src/services/ThreadsService.ts": "c7b3aef6aaf5fb5471b17c50dd4f2ab2290e27134ef5b226d3cfd6b5427c14eb",
     "apps/backend/src/services/shutdown.ts": "546e01c8dfd0fe9ce802898408c22fb90b49ec400a7f3451837e62ece6914d9d",
-    "apps/backend/src/worker.ts": "1e703eb6b81b666efd496189adfa07c54748124b2a5a1a3fe228dc0e7a68aef8",
+    "apps/backend/src/worker.ts": "0c311567c5981aefe8173117233916e5af5fb8e676f67cb37ecd2cd2108ee2da",
     "apps/backend/tests/studio/provider.studio.ts": "22149ac2b9627892b6aebc03014c18373060324802e7c4edfd1b7031dfe832bb"
   },
   "kind": "command",
@@ -29,10 +29,11 @@
   "started_at": "2026-12-22T13:54:53.715Z",
   "task": "deliver-studio-without-polling/2.4",
   "tool_version": "0.8.0",
+  "verified_at": "2026-12-22T16:29:45.162Z",
   "verify": {
     "command": "npm run build -w apps/backend && npm run test:studio:isolated",
     "exit": 0,
     "stderr_tail": "",
-    "stdout_sha256": "09302c6071b57f2393e9e25f6236616f146a655f0007095cda8293c3e26ff702"
+    "stdout_sha256": "70a116ffaf9b3a2f1d8ac83d31a1e1a9cd5e25de6b8a366ebeaeef5c2c32bebe"
   }
 }

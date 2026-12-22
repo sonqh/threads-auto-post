@@ -28,5 +28,42 @@
     "verdict": "approved",
     "answer": "Son approved the plan and requested baseline-first implementation with one local commit per completed task.",
     "resolved_at": "2026-12-20T10:08:52.088Z"
+  },
+  {
+    "n": 4,
+    "asked_at": "2026-12-22T16:29:42.985Z",
+    "task": "none",
+    "text": "TODO 2026-12-23, deliver-studio-without-polling: did the full task reverify pass on the code of 6f171b2? If not, run it again, commit the evidence, then run gate --strict.",
+    "status": "resolved",
+    "answer": "Yes. Reverify passed 6 runs for 10 tasks on 6f171b2. The performance run was not repeated, because the files of task 4.2 did not change. gate --strict passed with OpenSpec 2.2.0.",
+    "resolved_at": "2026-12-22T16:30:05.296Z"
+  },
+  {
+    "n": 5,
+    "asked_at": "2026-12-22T16:29:43.222Z",
+    "task": "none",
+    "text": "TODO 2026-12-23, deliver-studio-without-polling: after the gate passes, does it also pass with [gate] openspec at @fission-ai/openspec@2.4.2? If yes, commit the new pin. If not, keep 2.2.0 and report the errors.",
+    "status": "open"
+  },
+  {
+    "n": 6,
+    "asked_at": "2026-12-22T16:29:43.468Z",
+    "task": "none",
+    "text": "TODO 2026-12-23, local setup: may the local MongoDB container be recreated as a replica set after a backup? MONGODB_URI also needs directConnection=true. The new worker refuses to start before that.",
+    "status": "open"
+  },
+  {
+    "n": 7,
+    "asked_at": "2026-12-22T16:29:43.690Z",
+    "task": "none",
+    "text": "TODO 2026-12-23, security: GET /api/credentials returns tokens to the browser and the API has no login. Fix it in a separate change?",
+    "status": "open"
+  },
+  {
+    "n": 8,
+    "asked_at": "2026-12-22T16:29:43.908Z",
+    "task": "none",
+    "text": "TODO 2026-12-23, cleanup: may the leftover threads_test_* and threads_demo_* databases and the exited container threads-demo-redis-584lsbvs be deleted? They were not created in this session.",
+    "status": "open"
   }
 ]

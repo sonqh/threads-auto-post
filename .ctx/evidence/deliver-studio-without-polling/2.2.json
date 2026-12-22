@@ -9,11 +9,11 @@
     "scripts/test-studio-isolated.sh"
   ],
   "files": {
-    "apps/backend/src/services/PublishingService.ts": "79855b827a692ab5b83d836c1e7059647e53b058050242a8e0d1cdd4f0f62f52",
-    "apps/backend/src/services/WorkCoordinator.ts": "2e11ea26f401d8e60a10567a084ef65de9aa5a22e36dc26ccd628ab48c978949",
-    "apps/backend/src/worker.ts": "0edee9d7284a73f42a752d48844f7a06c1c3c8dbb71700bf97057c99491e3a21",
-    "apps/backend/tests/studio/deadlines.studio.ts": "610be72715479ba0d0290454c828d4d33c39cbfd8560345291f03ee047e1c5aa",
-    "scripts/test-studio-isolated.sh": "cdaf94d5e97ee30f3f0a987384e3c54fe3802e491f0684c17e986fe57126f3b2"
+    "apps/backend/src/services/PublishingService.ts": "3ff66c6b757f527a56da86790d7971b8e7a345d22cd7d9b070ef2a15499a7035",
+    "apps/backend/src/services/WorkCoordinator.ts": "8ab587f000434633ccec85a9285bd2b6190f4f343d255a04a52b466093557073",
+    "apps/backend/src/worker.ts": "0c311567c5981aefe8173117233916e5af5fb8e676f67cb37ecd2cd2108ee2da",
+    "apps/backend/tests/studio/deadlines.studio.ts": "ea3db7795096bf3be64ed0dc10e018db7f9f199ffd53ced07e70361918405a87",
+    "scripts/test-studio-isolated.sh": "05e51f77a1022849a0e849f0244b2ff9abdafd8e5cc754a8cc8b943381ee5a8d"
   },
   "kind": "command",
   "reqs": [
@@ -23,10 +23,11 @@
   "started_at": "2026-12-22T13:49:26.242Z",
   "task": "deliver-studio-without-polling/2.2",
   "tool_version": "0.8.0",
+  "verified_at": "2026-12-22T16:29:45.162Z",
   "verify": {
     "command": "npm run build -w apps/backend && npm run test:studio:isolated && npm run test:integration:isolated",
     "exit": 0,
-    "stderr_tail": " Container threads-mongodb Running \n Container threads-mongodb Waiting \n Container threads-mongodb Healthy \n(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:\n  - `__dirname` (vitest.config.ts:15:25). Use `import.meta.dirname` instead\nSet `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.",
-    "stdout_sha256": "40b8d0a5d8a7f4ee163c87b8cd1dc9e61f7c1fe8efbddc3bdcafe5391278432b"
+    "stderr_tail": "",
+    "stdout_sha256": "06baa5caf9203c7d2407fe9d0cd5851c3a567593f2138b825c5fa1f881618164"
   }
 }

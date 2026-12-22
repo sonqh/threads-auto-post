@@ -10,12 +10,12 @@
     "scripts/test-studio-isolated.sh"
   ],
   "files": {
-    "apps/backend/src/config/eventSource.ts": "79277d912124fee9e2dea3b3909d6c9f2bb8f3c02ee1269de1c1fa327324f326",
+    "apps/backend/src/config/eventSource.ts": "f77c65af1b991dee6020fe88e9261e794d11623a70a14173ca861ab03fc326cd",
     "apps/backend/tests/studio/baseline.studio.ts": "8d59de96cfaadf358b78b5bd47ab6861b0a2ba86291c386695cca07147bacc2f",
-    "apps/backend/tests/studio/setup.ts": "22e184faff98d87e2cbc3069277c69fee64c5e5fd283dc830c83bc609ce77e4f",
-    "apps/backend/vitest.studio.ts": "67e5ca4a68cfa380e75386f8596e79764b32a270256589b1322ced951a8fdd34",
-    "package.json": "39ff14e76ec29876d0ae256ad74e42d87a4b9652d22a4db0c9b3e280778d53c5",
-    "scripts/test-studio-isolated.sh": "752579ecabf73052deccb6993043baa3874aa733d180a10167da654818253862"
+    "apps/backend/tests/studio/setup.ts": "8b608e0d5e87c0500e7b01ef80b6dd9ead1e566fd2586caf2f6a496ce8b6c540",
+    "apps/backend/vitest.studio.ts": "4d746710ce69510e898eed66a3baa3ffbe9f770dfa7b352739e120eaf2b1e594",
+    "package.json": "b05570db88628a2390660623999cb1d0ddeaaf223ad98194fd2c167937523e6d",
+    "scripts/test-studio-isolated.sh": "05e51f77a1022849a0e849f0244b2ff9abdafd8e5cc754a8cc8b943381ee5a8d"
   },
   "kind": "command",
   "reqs": [
@@ -25,10 +25,11 @@
   "started_at": "2026-12-20T10:08:58.112Z",
   "task": "deliver-studio-without-polling/1.1",
   "tool_version": "0.8.0",
+  "verified_at": "2026-12-22T16:29:45.162Z",
   "verify": {
     "command": "npm run build -w apps/backend && npm run test:studio:isolated",
     "exit": 0,
     "stderr_tail": "",
-    "stdout_sha256": "a0bb6e2bcb711d8ac2763da28a6e279f1bda45f63a33e79723cc1730b88230b8"
+    "stdout_sha256": "70a116ffaf9b3a2f1d8ac83d31a1e1a9cd5e25de6b8a366ebeaeef5c2c32bebe"
   }
 }
