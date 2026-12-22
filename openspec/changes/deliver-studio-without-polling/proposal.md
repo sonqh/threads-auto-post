@@ -8,7 +8,7 @@ Studio v2 shows a post and its reply separately, but only the mock server suppor
 
 - Deliver the Studio v2 list and detail workflow on production services, with account scope, bounded queries, calendar dates, delivery progress and safe actions.
 - Use one server-sent event stream per open workspace. Remove recurring data requests from Studio, classic Posts, progress hooks and monitoring. Show stale state during outages.
-- Replace timed scheduler scans and worker recovery scans with committed changes, exact deadlines and bounded recovery on startup or reconnect. Keep the existing execution claims, rate limits and separate reply processing.
+- Replace timed scheduler scans and worker recovery scans with committed changes, exact deadlines, bounded recovery on startup or reconnect and one five-minute reconciliation sweep. Keep the existing execution claims, rate limits and separate reply processing.
 - **BREAKING** Require a change-stream-capable MongoDB deployment for the new operating mode. Migrate the Compose configuration and retire the polling scheduler after a controlled cutover. Preserve legacy behavior only in the previous release during migration.
 - Keep bounded Meta container readiness checks isolated in the adapter. Measure latency, resource use, reconnect behavior and idle traffic before promotion.
 
@@ -17,7 +17,7 @@ Studio v2 shows a post and its reply separately, but only the mock server suppor
 ### New Capabilities
 
 - `studio-desk`: Account-scoped reads, conditional actions and accessible delivery details.
-- `workspace-events`: Live updates, failure visibility, bounded resource use and a ban on application data polling.
+- `workspace-events`: Live updates, failure visibility, bounded resource use and a ban on data polling in browsers and the API.
 - `deadline-dispatch`: Durable wake-ups for schedules, publishing recovery and reply retries.
 
 ### Modified Capabilities

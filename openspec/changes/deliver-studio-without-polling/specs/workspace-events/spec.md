@@ -8,12 +8,12 @@ Each workspace receives relevant changes promptly and can recover a consistent v
 
 ### Requirement: REQ-PUSH-001 Prohibit recurring application reads
 
-The application SHALL NOT periodically read business data to detect changes, including during outages. This covers all UI modes, mocks, monitoring, progress hooks, scheduler and recovery. Only the documented external readiness exception may check remote business status repeatedly.
+The application SHALL NOT periodically read business data to detect changes, including during outages. This covers all UI modes, mocks, monitoring, progress hooks, scheduler and recovery. Two exceptions are allowed: external readiness checks in the adapter, and one bounded worker reconciliation sweep at least five minutes apart.
 
 #### Scenario: SCN-PUSH-001-1 Measure an idle system
 
 - **WHEN** a healthy system with no due work stays idle for 15 minutes after initial synchronization
-- **THEN** there are zero timer-driven application reads of business state, zero repeated data requests and zero idle schedule or recovery scans
+- **THEN** browsers and the API make zero timer-driven business reads, and the worker reads only in its indexed reconciliation sweep, at most once per five minutes
 
 #### Scenario: SCN-PUSH-001-2 Disconnect the stream
 

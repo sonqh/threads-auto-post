@@ -2,13 +2,13 @@
 
 ## Purpose
 
-Scheduled posts, publication recovery and reply retries proceed from durable changes and known deadlines without recurring scans.
+Scheduled posts, publication recovery and reply retries proceed from durable changes and known deadlines. A slow reconciliation sweep repairs signals that were lost silently.
 
 ## ADDED Requirements
 
 ### Requirement: REQ-WAKE-001 Wake at the next due occurrence
 
-Production workers SHALL schedule work only from committed changes, startup, recovery signals and known deadlines. They SHALL honor all four schedule patterns, account binding, cancellation and timezone. They SHALL NOT dispatch early or silently start the timer scheduler.
+Production workers SHALL schedule work only from committed changes, startup, recovery signals, known deadlines and the reconciliation sweep. They SHALL honor all four schedule patterns, account binding, cancellation and timezone. They SHALL NOT dispatch early or silently start the timer scheduler.
 
 Refs: REQ-PUB-001, REQ-POST-002
 
@@ -37,6 +37,11 @@ Refs: REQ-PUB-001, REQ-PUB-002
 
 - **WHEN** Redis reconnects with more than two batches of pending posts, due replies and expired leases
 - **THEN** all eligible work progresses without a new user write, completed reply parts survive and duplicate wake-ups cannot bypass claims or configured limits
+
+#### Scenario: SCN-WAKE-002-3 Repair a silent loss
+
+- **WHEN** a queue job disappears or a wake-up is missed and no lifecycle signal reports it
+- **THEN** the next reconciliation sweep restores the same execution within five minutes and cannot cause a second send
 
 ### Requirement: REQ-WAKE-003 Limit external status checks
 
