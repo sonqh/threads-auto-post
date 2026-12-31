@@ -3,7 +3,7 @@
   "bundle_chars": 7683,
   "files": {
     "apps/backend/src/services/ContentSuggestionService.ts": "11472832862b3058916f2d09e1d470347744e601f741500aca6e8af542f384e4",
-    "apps/backend/tests/integration/ContentSuggestionService.test.ts": "3b04b082727cd13d0c7510311ae5795006ce86f79674d58223017fdc1f143746"
+    "apps/backend/tests/integration/ContentSuggestionService.test.ts": "77e4a51333b354305ddf41639728d273bbc8e898926656f16f37200d02c391a6"
   },
   "kind": "command",
   "reqs": [
@@ -12,10 +12,11 @@
   "started_at": "2026-11-29T10:17:41.057Z",
   "task": "improve-publishing-and-content/2.1",
   "tool_version": "0.6.0",
+  "verified_at": "2026-12-31T14:25:29.056Z",
   "verify": {
     "command": "npm run build -w apps/backend && npm run test:integration:isolated",
     "exit": 0,
-    "stderr_tail": " Container threads-mongodb Running \n Container threads-mongodb Waiting \n Container threads-mongodb Healthy \n(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:\n  - `__dirname` (vitest.config.ts:15:25). Use `import.meta.dirname` instead\nSet `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.",
-    "stdout_sha256": "95793e3a89fc15af1699d6ca47c8a41bfac5d6958dda5182982445bd546bacfa"
+    "stderr_tail": "",
+    "stdout_sha256": "86320731cf15b8ec562bcb3148d5a603320e8a809aa6330dd05cdda464cc8486"
   }
 }
