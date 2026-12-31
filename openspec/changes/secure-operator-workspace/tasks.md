@@ -6,7 +6,7 @@
 
 ## 2. Require a session
 
-- [ ] 2.1 Add the session store, the sign-in routes and the check in front of every API route. Limit failed attempts and refuse a weak password at startup. [REQ-ACC-001] Verify: `npm run build -w apps/backend && npm run test:integration:isolated tests/integration/OperatorSession.test.ts`
+- [x] 2.1 Add the session store, the sign-in routes and the check in front of every API route. Limit failed attempts and refuse a weak password at startup. [REQ-ACC-001] Verify: `npm run build -w apps/backend && npm run test:integration:isolated tests/integration/OperatorSession.test.ts`
 
 ## 3. Renew tokens
 
