@@ -38,6 +38,7 @@ export function mockApi(): Connect.NextHandleFunction {
     if (route === "GET /desk") return desk(() => deskList(mock, searchParams));
     if (route === "GET /desk/calendar") return desk(() => deskCalendar(mock, searchParams));
     if (route.startsWith("GET /desk/")) return desk(() => deskDetail(mock, pathname.slice(6), searchParams.get("accountId") ?? undefined));
+    if (route === "GET /session") return send({ signedIn: true });
     if (route === "GET /credentials") return send(accounts);
     if (route === "GET /posts") {
       const account = searchParams.get("accountId");

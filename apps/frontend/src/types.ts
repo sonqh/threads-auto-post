@@ -60,22 +60,3 @@ export interface Post {
   createdAt: string | Date;
   updatedAt: string | Date;
 }
-
-export interface ThreadsCredential {
-  _id: string;
-  threadsUserId: string;
-  clientId: string;
-  clientSecret?: string;
-  accessToken: string;
-  refreshToken?: string;
-  longLivedAccessToken?: string;
-  expiresAt?: Date;
-  longLivedExpiresAt?: Date;
-  status: "ACTIVE" | "EXPIRED" | "REVOKED";
-  scope?: string[];
-  errorCount: number;
-  lastError?: string;
-  lastRefreshedAt?: Date;
-  createdAt: Date;
-  updatedAt: Date;
-}

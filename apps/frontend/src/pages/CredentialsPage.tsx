@@ -108,6 +108,10 @@ export const CredentialsPage = () => {
                   </p>
                   <p className="text-xs text-gray-500 mt-1">
                     Connected {new Date(account.createdAt).toLocaleDateString()}
+                    {" · "}
+                    {account.status === "EXPIRED" ? "Token expired"
+                      : account.expiresAt ? `Token valid until ${new Date(account.expiresAt).toLocaleDateString()}, renewed automatically`
+                      : "Token expiry not known yet"}
                   </p>
                 </div>
 
@@ -155,7 +159,6 @@ export const CredentialsPage = () => {
             <ul className="ml-6 mt-1 space-y-1">
               <li>- Threads User ID (numeric ID)</li>
               <li>- Access Token (long alphanumeric string)</li>
-              <li>- Refresh Token (optional but recommended)</li>
             </ul>
           </li>
           <li>Paste them above in the "Add New Account" form</li>

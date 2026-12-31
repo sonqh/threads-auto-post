@@ -1,6 +1,6 @@
 # Handoff
 change: secure-operator-workspace
-current: none
+current: secure-operator-workspace/4.1
 base: 2026-12-31T14:10:59.259Z
 as_of: 2026-12-31T14:12:06.792Z
 done:

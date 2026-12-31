@@ -12,7 +12,7 @@ export type ThreadsAccount = {
   status: string;
   createdAt: string;
   expiresAt?: string;
-  accessToken?: string; // Not exposed by API, only for internal use
+  lastError?: string;
 };
 
 /**
