@@ -14,16 +14,16 @@
     "apps/backend/vitest.studio.ts"
   ],
   "files": {
-    "apps/backend/src/index.ts": "a82d04adf4115a22ceab4a0e2a86a15fecf8dc2563f04cf83f39ae642224d729",
-    "apps/backend/src/models/ThreadsCredential.ts": "2602b56a6b3dc84d0b2f4ffe7099413201df8d59c1e6e831a95e6643e066c16a",
-    "apps/backend/src/routes/credentials.ts": "8008026cdd127c58c4fbf1391536648336e0172aa4cd7d4dc8df14a982ac9fea",
-    "apps/backend/src/services/ThreadsService.ts": "bf9c1ee43b6fdb99213a1431d9b625a8143d504c4ded2097daa330c95ffa3479",
+    "apps/backend/src/index.ts": "0693e887bd48d2c7f531c3225c0dffad424a76d162b331923b75568f740a7e86",
+    "apps/backend/src/models/ThreadsCredential.ts": "a399a1218de8b7068fc7d4b84211e35aa60bc033c0538dd611faf426bf3dcf22",
+    "apps/backend/src/routes/credentials.ts": "031ceaf6b0dfe27ec6f9f7b045f468558fd952c79618c3a95f770c4b13354225",
+    "apps/backend/src/services/ThreadsService.ts": "6115e332b9f05b15d9c5229649ef0e57c2aec310ea2ee0be68db767700e01f86",
     "apps/backend/src/services/credentialSecrets.ts": "d9a561856ffd7d000a2e7542046c2ffc11907167401f6b4f890e89c5a6fc8b8b",
-    "apps/backend/src/services/credentialStore.ts": "7a586e0f95589407ebd79bdc099c901360b515a7c6abc2644116a8966e806c2e",
+    "apps/backend/src/services/credentialStore.ts": "878ae2a6fb7fc4af336b9e5075c77e0fe74f20a824b537ff5d8529a2ed5aa04a",
     "apps/backend/src/worker.ts": "cd25b0936f812807854fc57fd37eb2af2f99441381e308f7e36320c680640086",
     "apps/backend/tests/integration/CredentialRoutes.test.ts": "52f59502ab821df058691524e49248a5a8f74d3ba27da79498f7ed16c493783f",
-    "apps/backend/vitest.config.ts": "abbac7cf39259fb4cc9a6aa65af498f0eb521cf2e27156662ad2579f183968ea",
-    "apps/backend/vitest.studio.ts": "a367c006d006c3667d5247a269e703d1d399ca6ca2ea6c6aa3569c38ba5a8714"
+    "apps/backend/vitest.config.ts": "d981e8ce98783906ddbad9b80f43caea5f62f2181a22cde168f3483962735776",
+    "apps/backend/vitest.studio.ts": "22ddef7f2a1fabb0ba8b63ea9e8b7b9de8af83190a37f36613763ba3f3252657"
   },
   "kind": "command",
   "reqs": [
@@ -33,10 +33,11 @@
   "started_at": "2026-12-31T14:08:10.504Z",
   "task": "secure-operator-workspace/1.1",
   "tool_version": "0.9.0",
+  "verified_at": "2026-12-31T14:39:58.804Z",
   "verify": {
     "command": "npm run build -w apps/backend && npm run test:integration:isolated tests/integration/CredentialRoutes.test.ts",
     "exit": 0,
     "stderr_tail": "(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:\n  - `__dirname` (vitest.config.ts:17:25). Use `import.meta.dirname` instead\nSet `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.",
-    "stdout_sha256": "f8608841af17ba47b9fdd2d9cb5eb4b25d8034cf2068ad08021b5b7ee3e168d4"
+    "stdout_sha256": "fd0cb01b14ed30c00f645729cf8a527052ab61360da9f4c0a589d539b32d65ab"
   }
 }
