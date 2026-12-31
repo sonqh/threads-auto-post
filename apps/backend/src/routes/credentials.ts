@@ -55,9 +55,12 @@ router.post("/setup", async (req, res) => {
       existing.accountName = accountName;
       existing.accountDescription = accountDescription;
       existing.accessToken = accessToken;
-      if (refreshToken) {
-        existing.refreshToken = refreshToken;
-      }
+      // Nothing of the previous token still applies. The worker finds the new expiry. REQ-TOK-001
+      existing.refreshToken = refreshToken || undefined;
+      existing.longLivedAccessToken = undefined;
+      existing.longLivedExpiresAt = undefined;
+      existing.expiresAt = undefined;
+      existing.lastError = undefined;
       existing.status = CredentialStatus.ACTIVE;
       existing.lastRefreshedAt = new Date();
       existing.errorCount = 0;

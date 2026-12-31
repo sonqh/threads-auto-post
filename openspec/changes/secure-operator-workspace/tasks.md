@@ -10,7 +10,7 @@
 
 ## 3. Renew tokens
 
-- [ ] 3.1 Renew tokens from a stored deadline in the worker with the documented endpoint. Cover failure, expiry and a replaced token. [REQ-TOK-001] Verify: `npm run build -w apps/backend && npm run test:studio:isolated tests/studio/tokens.studio.ts && npm run test:studio:isolated tests/studio/provider.studio.ts && npm run test:studio:isolated tests/studio/recovery.studio.ts`
+- [x] 3.1 Renew tokens from a stored deadline in the worker with the documented endpoint. Cover failure, expiry and a replaced token. [REQ-TOK-001] Verify: `npm run build -w apps/backend && npm run test:studio:isolated tests/studio/tokens.studio.ts && npm run test:studio:isolated tests/studio/provider.studio.ts && npm run test:studio:isolated tests/studio/recovery.studio.ts`
 
 ## 4. Connect the screens and the deployment
 

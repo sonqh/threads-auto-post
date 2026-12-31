@@ -8,6 +8,7 @@ import { publishingLimits } from "../../src/queue/limits.js";
 import { postQueue } from "../../src/queue/postQueue.js";
 import { CommentPublishingService } from "../../src/services/CommentPublishingService.js";
 import { PublishingService } from "../../src/services/PublishingService.js";
+import { secureStoredCredentials } from "../../src/services/credentialStore.js";
 import { ThreadsService } from "../../src/services/ThreadsService.js";
 
 // The setup file blocks this class. Every request here goes to the stand-in transport below.
@@ -135,6 +136,7 @@ it("shares one token refresh between concurrent callers", async () => {
   const { insertedId } = await ThreadsCredential.collection.insertOne({ threadsUserId: "refresh", accountName: "Refresh", userId: "u", accessToken: "old",
     clientId: "c", clientSecret: "s", redirectUri: "r", status: "ACTIVE", errorCount: 0 });
   answer = () => ({ data: { access_token: "new", expires_in: 100 } });
+  await secureStoredCredentials();
   const copies = await Promise.all([1, 2, 3].map(() => ThreadsCredential.findById(insertedId)));
   await Promise.all(copies.map((copy) => new ThreadsService().refreshToken(copy!)));
   expect(requests).toHaveLength(1);

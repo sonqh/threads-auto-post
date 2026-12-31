@@ -1,6 +1,7 @@
 import { log } from "../config/logger.js";
-import { ThreadsCredential, type IThreadsCredential } from "../models/ThreadsCredential.js";
+import { CredentialStatus, ThreadsCredential, type IThreadsCredential } from "../models/ThreadsCredential.js";
 import { decryptSecret, encryptSecret, isEncrypted, requireCredentialsKey } from "./credentialSecrets.js";
+import { renewalAt } from "./tokenRenewal.js";
 
 const secrets = ["clientSecret", "accessToken", "refreshToken", "longLivedAccessToken"] as const;
 
@@ -23,6 +24,10 @@ export async function secureStoredCredentials() {
     }
   }
   if (count) log.info("Encrypted stored account secrets", { count });
+  // REQ-TOK-001. Accounts from an older release have no deadline yet.
+  for (const { _id, expiresAt } of await ThreadsCredential.find({ status: CredentialStatus.ACTIVE, refreshAt: null }, "expiresAt").lean()) {
+    await ThreadsCredential.updateOne({ _id, refreshAt: null }, { refreshAt: renewalAt(expiresAt) });
+  }
 }
 
 // REQ-CRED-002. Name each public field. A new field stays private until someone adds it here.
