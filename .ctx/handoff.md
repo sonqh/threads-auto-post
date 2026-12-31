@@ -18,4 +18,4 @@ resolved:
 - Q7 TODO 2026-12-23, security: GET /api/credentials returns tokens to the browser and the API has no login. Fix it in a separate change? (task none, 2026-12-22) answer: Yes, as the separate change secure-operator-workspace. Son: Ok theo đề xuất.
 - Q9 plan ready for secure-operator-workspace. It has 4 lanes. At most 1 can run at the same time, and 5 of 5 tasks run one after the other. Approve to start the tasks? (task secure-operator-workspace, 2026-12-31) answer: Son answered 'Ok theo đề xuất' to the eight listed choices, after being told that the proposal and the code would follow them. The proposal holds those choices and nothing that needs a new decision.
 next: no open task
-evidence: 28 task(s), 28 command, 0 manual
+evidence: 17 task(s), 17 command, 0 manual
