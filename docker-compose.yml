@@ -6,7 +6,8 @@ services:
     command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
     restart: unless-stopped
     ports:
-      - "27018:27017"
+      # MongoDB has no password, so only this machine can reach it.
+      - "127.0.0.1:27018:27017"
     volumes:
       - mongodb_data:/data/db
     environment:
@@ -43,7 +44,7 @@ services:
     container_name: threads-redis
     restart: unless-stopped
     ports:
-      - "6380:6379"
+      - "127.0.0.1:6380:6379"
     volumes:
       - redis_data:/data
     networks:
@@ -78,7 +79,10 @@ services:
       - REDIS_HOST=redis
       - REDIS_PORT=6379
       - TZ=Asia/Ho_Chi_Minh
-      # Set to "true" to open /studio-v2. The API has no login, so keep it on a trusted network.
+      # Keep both values in the .env file beside this file. The start scripts create them.
+      - OPERATOR_PASSWORD=${OPERATOR_PASSWORD:?Set OPERATOR_PASSWORD in .env to at least 12 characters}
+      - CREDENTIALS_KEY=${CREDENTIALS_KEY:?Set CREDENTIALS_KEY in .env. Create it with openssl rand -hex 32}
+      # Set to "true" to open /studio-v2.
       - STUDIO_TRUSTED_OPERATOR
       - CONTENT_LLM_URL
       - CONTENT_LLM_MODEL

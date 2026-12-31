@@ -234,15 +234,10 @@ setup_environment() {
     # Backend .env
     if [ ! -f "apps/backend/.env" ]; then
         log_info "Creating backend .env file..."
-        cp apps/backend/.env.default apps/backend/.env
-        
-        log_info "Edit backend .env with your settings:"
-        log_info "  THREADS_USER_ID"
-        log_info "  THREADS_ACCESS_TOKEN"
-        log_info "  THREADS_REFRESH_TOKEN"
-        log_info "File: apps/backend/.env"
-        
-        log_warn "Please update apps/backend/.env with your Threads API credentials"
+        (umask 077; touch apps/backend/.env)
+        sed -e "s/^OPERATOR_PASSWORD=$/OPERATOR_PASSWORD=$(openssl rand -hex 12)/" \
+            -e "s/^CREDENTIALS_KEY=$/CREDENTIALS_KEY=$(openssl rand -hex 32)/" apps/backend/.env.default > apps/backend/.env
+        log_warn "Sign in with the OPERATOR_PASSWORD from apps/backend/.env. Keep a copy of that file."
     else
         log_success "Backend .env already exists"
     fi

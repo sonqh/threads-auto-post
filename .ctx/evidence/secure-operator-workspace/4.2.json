@@ -1,0 +1,40 @@
+{
+  "at": "2026-12-31T14:20:41.788Z",
+  "bundle_chars": 7877,
+  "diff": [
+    "apps/backend/.env.default",
+    "apps/backend/tests/performance/idle.studio.ts",
+    "apps/backend/tests/performance/load.studio.ts",
+    "apps/backend/tests/performance/stack.ts",
+    "docker-compose.yml",
+    "install-windows.sh",
+    "install.sh",
+    "start-docker.bat",
+    "start-docker.sh"
+  ],
+  "files": {
+    "apps/backend/.env.default": "fe4362f719e95c6a8dfc14187a8fc297b4b0b90e882761db3cb19fea42faf15f",
+    "apps/backend/tests/performance/idle.studio.ts": "0760e7a37b613183d73b54a3eb50e9b0bdb747e46f5578795a77ba666318f435",
+    "apps/backend/tests/performance/load.studio.ts": "a02469cc79b82f4950052820a86e8bca83a67640f19d7ec90dd88a7a708ff806",
+    "apps/backend/tests/performance/stack.ts": "a9a397724c3036237e769b1c245e522aa863497869132e856c2aba7fa2d0671b",
+    "docker-compose.yml": "81da1d654dbc4d0648a47c2f12dbcfb332cf7da273abc42a77bd2a2e0c385f44",
+    "install-windows.sh": "6139bff44ae180eddbfa355edae40fdfa47a2b11bca8a6dc8f3a6fbf484ef466",
+    "install.sh": "85c583d740de25f7b55a65b0664ce5c7df0dc049d876555a92d3a880824ee104",
+    "start-docker.bat": "61840fac2ae8e72583ccf7e9107a909d0a6149b1ffe582b74c9c61a1e4112546",
+    "start-docker.sh": "86350a374cc330b639abe6282b227cb741cea363431a777df0f7445a2d6d1452"
+  },
+  "kind": "command",
+  "reqs": [
+    "REQ-ACC-001",
+    "REQ-CRED-001"
+  ],
+  "started_at": "2026-12-31T14:18:33.520Z",
+  "task": "secure-operator-workspace/4.2",
+  "tool_version": "0.9.0",
+  "verify": {
+    "command": "npm run build --workspaces && npm run test:studio:isolated && npm run test:integration:isolated",
+    "exit": 0,
+    "stderr_tail": "[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.",
+    "stdout_sha256": "0dc1861f457d9c034408a8b9d07aa4bef92be71350d4d21baa706b0f0b4be761"
+  }
+}

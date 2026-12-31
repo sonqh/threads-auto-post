@@ -37,6 +37,8 @@ export async function seed() {
   await Promise.all([Post.init(), PublishingExecution.init()]);
   await ThreadsCredential.collection.insertMany(accounts.map((_id, i) => ({
     _id, userId: operator(), threadsUserId: "u" + i, accountName: "Account " + i, accessToken: "fake", status: "ACTIVE", createdAt: new Date(),
+    // Nothing is due for renewal during a run.
+    expiresAt: new Date(Date.now() + 60 * 86_400_000),
   })));
   const now = Date.now();
   const posts = [], executions = [];
@@ -102,15 +104,26 @@ export async function startStack() {
     "--add-host", "backend:host-gateway", "-p", "127.0.0.1::3000", "-v", `${config}:/etc/nginx/nginx.conf:ro`,
     "-v", `${path.join(root, "apps/frontend/dist")}:/usr/share/nginx/html:ro`, "nginx:alpine"], { encoding: "utf8" }).trim();
   const origin = "http://" + execFileSync("docker", ["port", nginx, "3000/tcp"], { encoding: "utf8" }).trim();
-  await vi.waitFor(async () => expect((await fetch(origin + "/api/desk")).status).toBe(200), { timeout: 10_000, interval: 100 });
+  const cookie = await vi.waitFor(async () => {
+    const response = await fetch(origin + "/api/session", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: process.env.OPERATOR_PASSWORD }),
+    });
+    expect(response.status).toBe(204);
+    return response.headers.get("set-cookie")!.split(";")[0];
+  }, { timeout: 10_000, interval: 100 });
+  // Every request carries the session of the operator.
+  const get = (url: string, signal?: AbortSignal) => fetch(origin + url, { headers: { cookie }, signal });
+  expect((await get("/api/desk")).status).toBe(200);
 
   return {
-    origin, api, worker, pages, ready: () => Promise.all([ready(apiPort), ready(workerPort)]), workerPort,
+    origin, get, api, worker, pages, ready: () => Promise.all([ready(apiPort), ready(workerPort)]), workerPort,
     memoryMb: (child: ChildProcess) => Number(execFileSync("ps", ["-o", "rss=", "-p", String(child.pid)], { encoding: "utf8" })) / 1024,
     connections: () => execFileSync("sh", ["-c", `lsof -nP -a -p ${api.pid} -iTCP:${apiPort} -sTCP:ESTABLISHED | wc -l`], { encoding: "utf8" }).trim(),
     async open(url: string) {
       browser ??= await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL });
       const page = await browser.newPage();
+      const [name, value] = cookie.split("=");
+      await page.context().addCookies([{ name, value, domain: new URL(origin).hostname, path: "/api", httpOnly: true, sameSite: "Strict" }]);
       pages.push(page);
       const requests: { at: number; path: string }[] = [];
       page.on("request", (request) => {

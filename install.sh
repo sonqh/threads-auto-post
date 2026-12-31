@@ -41,33 +41,13 @@ cd ../..
 if [ ! -f apps/backend/.env ]; then
     echo ""
     echo "Creating backend .env file..."
-    cat > apps/backend/.env << 'EOF'
-# Server Configuration
-PORT=3001
-NODE_ENV=development
-
-# MongoDB Configuration
-MONGODB_URI=mongodb://localhost:27017/threads-post-scheduler
-
-# Redis Configuration
-REDIS_HOST=localhost
-REDIS_PORT=6379
-REDIS_PASSWORD=
-
-# Threads API Configuration
-THREADS_USER_ID=your_threads_user_id
-THREADS_ACCESS_TOKEN=your_threads_access_token
-THREADS_API_VERSION=v1.0
-
-# Timezone
-TZ=Asia/Ho_Chi_Minh
-
-# File Upload
-MAX_FILE_SIZE=10485760
-UPLOAD_DIR=./uploads
-EOF
+    (
+        umask 077
+        sed -e "s/^OPERATOR_PASSWORD=$/OPERATOR_PASSWORD=$(openssl rand -hex 12)/" \
+            -e "s/^CREDENTIALS_KEY=$/CREDENTIALS_KEY=$(openssl rand -hex 32)/" apps/backend/.env.default > apps/backend/.env
+    )
     echo " Created apps/backend/.env"
-    echo "Please update THREADS_USER_ID and THREADS_ACCESS_TOKEN in apps/backend/.env"
+    echo "Sign in with the OPERATOR_PASSWORD from apps/backend/.env. Keep a copy of that file."
 else
     echo " apps/backend/.env already exists"
 fi
@@ -76,7 +56,7 @@ echo ""
 echo " Installation complete!"
 echo ""
 echo "Next steps:"
-echo "1. Update apps/backend/.env with your Threads API credentials"
+echo "1. Check apps/backend/.env, and add your Threads accounts in the app later"
 echo "2. Start MongoDB and Redis:"
 echo "   podman-compose up -d mongodb redis"
 echo "3. Start the backend API:"

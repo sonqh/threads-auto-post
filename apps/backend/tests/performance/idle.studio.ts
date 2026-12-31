@@ -30,7 +30,7 @@ it("reads nothing while idle, then recovers from a lost source without polling",
   await db.command({ profile: 2 });
   // The check must see a read, or a count of zero proves nothing.
   const probe = new Date();
-  await fetch(stack.origin + "/api/desk");
+  await stack.get("/api/desk");
   await vi.waitFor(async () => expect((await reads(probe)).length).toBeGreaterThan(0));
   await wait(1000);
 

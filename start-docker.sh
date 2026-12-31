@@ -61,8 +61,33 @@ check_prerequisites() {
     print_success "Docker daemon is running"
 }
 
+# Create the password and the encryption key once. Never replace an existing value.
+ensure_secrets() {
+    print_header "Checking Secrets"
+
+    local created=false name
+    (umask 077; touch .env)
+    # A last line without a newline would merge with the next value.
+    if [ -s .env ] && [ -n "$(tail -c 1 .env)" ]; then echo >> .env; fi
+    for name in OPERATOR_PASSWORD CREDENTIALS_KEY; do
+        if grep -Eq "^$name=.+" .env; then continue; fi
+        # A local setup already chose the values. Another key could not read its stored tokens.
+        if ! grep -Em1 "^$name=.+" apps/backend/.env >> .env 2>/dev/null; then
+            echo "$name=$(openssl rand -hex $([ "$name" = CREDENTIALS_KEY ] && echo 32 || echo 12))" >> .env
+        fi
+        created=true
+    done
+    if [ "$created" = true ]; then
+        print_warning "Created the missing values in .env. Keep a copy of this file."
+        print_info "Sign in with the OPERATOR_PASSWORD from .env. You can change it there."
+    else
+        print_success "The password and the encryption key exist in .env"
+    fi
+}
+
 # Build containers
 build_containers() {
+    ensure_secrets
     print_header "Building Docker Images"
     
     echo "Building backend and frontend images..."
@@ -78,6 +103,7 @@ build_containers() {
 
 # Start containers
 start_containers() {
+    ensure_secrets
     print_header "Starting Services"
     
     echo "Starting MongoDB, Redis, Backend (API + Worker), and Frontend..."
@@ -101,7 +127,7 @@ wait_for_services() {
     # Wait for backend
     echo "Checking backend health..."
     while [ $attempt -lt $max_attempts ]; do
-        if curl -s http://localhost:3001/health &> /dev/null; then
+        if curl -s http://localhost:8080/health &> /dev/null; then
             print_success "Backend is ready"
             break
         fi
@@ -120,7 +146,7 @@ wait_for_services() {
     attempt=0
     echo "Checking frontend health..."
     while [ $attempt -lt $max_attempts ]; do
-        if curl -s http://localhost/health &> /dev/null; then
+        if curl -s http://localhost:3002/health &> /dev/null; then
             print_success "Frontend is ready"
             break
         fi
@@ -148,19 +174,19 @@ show_access_info() {
     print_header "Access Your Application"
     
     echo "Frontend (React App):"
-    print_info "http://localhost"
+    print_info "http://localhost:3002"
     echo ""
     
     echo "Backend API:"
-    print_info "http://localhost:3001"
+    print_info "http://localhost:8080"
     echo ""
     
     echo "MongoDB:"
-    print_info "mongodb://localhost:27017"
+    print_info "mongodb://localhost:27018/?directConnection=true"
     echo ""
     
     echo "Redis:"
-    print_info "redis://localhost:6379"
+    print_info "redis://localhost:6380"
     echo ""
     
     echo "View Logs:"

@@ -15,4 +15,4 @@
 ## 4. Connect the screens and the deployment
 
 - [x] 4.1 Add the sign-in screen, the return to unsaved work, account expiry and the warning. [REQ-ACC-002] [REQ-TOK-002] Verify: `npm run build -w apps/frontend && npm run lint -w apps/frontend && npm run test:browser -w apps/frontend`
-- [ ] 4.2 Require the password and the key in Compose and create them in the start scripts. Sign in from the release runner. [REQ-ACC-001] [REQ-CRED-001] Verify: `npm run build --workspaces && npm run test:studio:isolated && npm run test:integration:isolated`
+- [x] 4.2 Require the password and the key in Compose and create them in the start scripts. Sign in from the release runner. [REQ-ACC-001] [REQ-CRED-001] Verify: `npm run build --workspaces && npm run test:studio:isolated && npm run test:integration:isolated`

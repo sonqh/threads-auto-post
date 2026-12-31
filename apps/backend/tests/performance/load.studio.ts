@@ -34,7 +34,7 @@ function every(ms: number, work: (n: number) => Promise<unknown>) {
 
 async function stream(accountId?: Types.ObjectId) {
   const abort = new AbortController();
-  const response = await fetch(`${stack.origin}/api/events${accountId ? `?accountId=${accountId}` : ""}`, { signal: abort.signal });
+  const response = await stack.get(`/api/events${accountId ? `?accountId=${accountId}` : ""}`, abort.signal);
   const reader = response.body!.getReader();
   const state = { events: 0, ended: false, close: () => abort.abort() };
   void (async () => {
@@ -85,7 +85,7 @@ it("meets the release budgets under the reference load", { timeout: 25 * 60_000 
     }[kind];
     const started = performance.now();
     try {
-      const response = await fetch(`${stack.origin}/api${url}`);
+      const response = await stack.get(`/api${url}`);
       await response.arrayBuffer();
       if (!response.ok) failures.push(`${kind} ${response.status}`);
       if (measuring) samples[kind].push(performance.now() - started);
