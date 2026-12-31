@@ -159,11 +159,11 @@ export class ThreadsService {
   }
 
   /**
-   * Get all active credentials
+   * Get the accounts that the operator uses or has to repair. REQ-CRED-002
    */
   async getAllCredentials(): Promise<IThreadsCredential[]> {
     return ThreadsCredential.find({
-      status: CredentialStatus.ACTIVE,
+      status: { $in: [CredentialStatus.ACTIVE, CredentialStatus.EXPIRED] },
     }).sort({ createdAt: -1 });
   }
 

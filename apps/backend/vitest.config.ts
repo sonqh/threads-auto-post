@@ -3,6 +3,8 @@ import path from "path";
 
 export default defineConfig({
   test: {
+    // Test values. The studio runs pass them on to the processes that they start.
+    env: { CREDENTIALS_KEY: "0123456789abcdef".repeat(4) },
     environment: "node",
     globals: true,
     include: ["tests/**/*.test.ts"],

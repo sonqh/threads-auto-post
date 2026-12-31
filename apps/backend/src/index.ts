@@ -13,6 +13,7 @@ import { eventsRouter } from "./routes/events.js";
 import postsRouter from "./routes/posts.js";
 import { contentRouter } from "./routes/content.js";
 import { configuredSuggestionProvider, ContentSuggestionService } from "./services/ContentSuggestionService.js";
+import { secureStoredCredentials } from "./services/credentialStore.js";
 import { ChangeSource } from "./services/ChangeSource.js";
 import { report } from "./services/readiness.js";
 import { watchQueue } from "./services/queueLifecycle.js";
@@ -60,6 +61,7 @@ app.get("/ready", (_req, res) => {
 const startServer = async () => {
   try {
     await connectDatabase();
+    await secureStoredCredentials();
     new ChangeSource(workspaceEvents).start();
     watchQueue((available) => workspaceEvents.queueChanged(available));
     app.listen(PORT, (error?: Error) => {
@@ -72,7 +74,7 @@ const startServer = async () => {
       log.info("API listening", { port: PORT });
     });
   } catch (error) {
-    log.error("Failed to start server", error);
+    log.error("Failed to start server", { error: error instanceof Error ? error.message : "Unknown error" });
     process.exit(1);
   }
 };

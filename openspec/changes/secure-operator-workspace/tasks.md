@@ -2,7 +2,7 @@
 
 ## 1. Protect stored secrets
 
-- [ ] 1.1 Encrypt credential fields, migrate plain rows at startup, check the key, and return only public account fields. [REQ-CRED-001] [REQ-CRED-002] Verify: `npm run build -w apps/backend && npm run test:integration:isolated tests/integration/CredentialRoutes.test.ts`
+- [x] 1.1 Encrypt credential fields, migrate plain rows at startup, check the key, and return only public account fields. [REQ-CRED-001] [REQ-CRED-002] Verify: `npm run build -w apps/backend && npm run test:integration:isolated tests/integration/CredentialRoutes.test.ts`
 
 ## 2. Require a session
 
