@@ -1,0 +1,18 @@
+{
+  "at": "2026-12-31T14:18:32.652Z",
+  "diff": [],
+  "files": {},
+  "kind": "command",
+  "reqs": [
+    "REQ-ACC-002",
+    "REQ-TOK-002"
+  ],
+  "task": "secure-operator-workspace/4.1",
+  "tool_version": "0.9.0",
+  "verify": {
+    "command": "npm run build -w apps/frontend && npm run lint -w apps/frontend && npm run test:browser -w apps/frontend",
+    "exit": 0,
+    "stderr_tail": "[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.",
+    "stdout_sha256": "66f1c795cf481057b1061fa807d93c22e2ae16dd4fadfee6945dfb5b1d184c0d"
+  }
+}
