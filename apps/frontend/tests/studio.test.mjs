@@ -45,7 +45,8 @@ test("Studio keeps publishing actions scoped to mock posts and accounts", async 
   await button("Retry comment").click();
   await page.getByRole("dialog").getByText("Retry comment", { exact: true }).last().click();
   await page.getByText("Comment posted").waitFor();
-  assert.equal(await button("Retry comment").count(), 0);
+  // The list reads again just after the notice appears.
+  await button("Retry comment").waitFor({ state: "detached" });
   await button("Review").click();
   await page.getByText(/already be live/).waitFor();
   await page.keyboard.press("Escape");

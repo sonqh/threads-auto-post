@@ -66,10 +66,11 @@ for (const path of ["/", "/studio-v2"]) {
     await signIn("wrong password");
     await dialog.getByRole("alert").filter({ hasText: "Wrong password." }).waitFor();
     assert.deepEqual(state.reads, []);
+    const read = page.waitForResponse(response => response.url().endsWith("/api/credentials"));
     await signIn("right password");
     await dialog.waitFor({ state: "detached" });
     await page.getByRole("main").first().waitFor();
-    assert.ok(state.reads.includes("/api/credentials"));
+    assert.equal((await read).status(), 200);
   });
 }
 
