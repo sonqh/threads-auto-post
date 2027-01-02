@@ -304,12 +304,7 @@ export class CredentialService {
     } catch (error) {
       logger.error(`Failed to refresh token for account ${accountId}:`, error);
 
-      credential.errorCount++;
-      credential.lastError =
-        error instanceof Error ? error.message : String(error);
-      credential.status = CredentialStatus.EXPIRED;
-
-      await credential.save();
+      // ThreadsService already stored the outcome.
       throw error;
     }
   }

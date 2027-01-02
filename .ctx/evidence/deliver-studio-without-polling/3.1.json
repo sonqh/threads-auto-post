@@ -31,10 +31,10 @@
   ],
   "files": {
     "apps/backend/src/services/WorkspaceEvents.ts": "efc0aeb0a5d1abd1a012ba072bb7b1c09ac90efff02af7af26c00614b4bbb2a2",
-    "apps/frontend/mock/api.ts": "d54ac4fd06b79b33369d1e7ed85dce9a10caf492c0cf2b3cda98e2fd932139e4",
+    "apps/frontend/mock/api.ts": "54493736a0c0db2b41848d89e16f7950c1f69282f39f1f1b609fc9e9702731ed",
     "apps/frontend/mock/desk.ts": "b2a85f847a9992178fc78fb9b5a9516cbd5a8f165f25dec5df0c256d01b13c08",
     "apps/frontend/package.json": "f7628abcf4cc3f0c8396547cab25e61d05121f5c405119152ccb457f3c6e54ca",
-    "apps/frontend/src/App.tsx": "653626a68816426971271b78fd4e9a31c1aee88b4f0e1863ec81fcc347de3e49",
+    "apps/frontend/src/App.tsx": "4de76a9fb874dabfe187f92200800ffe206767945023b3ff5017e1cddd3b164d",
     "apps/frontend/src/components/JobMonitoring.tsx": "f1b5216ad79dcd0d647d6440d0e309d4207dfbdcd47a4f303e3ac26ab87a9b64",
     "apps/frontend/src/components/PostRow.tsx": "45b24d4eac464cb7bdf39aa6b413292aceb7a2784a8461f806f26b8fb8f82cbf",
     "apps/frontend/src/components/PostsList.tsx": "c00d24b5a43e838a9c0bfd9d29e1989c2ef62f7004e7153344b11876f67f6bf5",
@@ -45,9 +45,9 @@
     "apps/frontend/src/hooks/useScheduler.ts": "2d245b29e1bf5dfdb647bf4455a881543c928e1024b9954504588ecb32e6a0a0",
     "apps/frontend/src/live/LiveIndicator.tsx": "6fdeb6b820627881164440e62d0d8a685a92a084ebbfbdbb46f3611014a6f215",
     "apps/frontend/src/live/LiveProvider.tsx": "fa328a965198d51b450fdb1c1307f855b9c859386dfc5d665ed94cad013aee11",
-    "apps/frontend/src/live/WorkspaceStream.ts": "a286936460a8ae4251dc0031fd6bbcd406d36f33d26e71064a289c0c18617404",
+    "apps/frontend/src/live/WorkspaceStream.ts": "22bf55f4c98043662894d34b95fdfc196e31712d4971bd00e31e88436934618e",
     "apps/frontend/src/live/useLive.ts": "852e6c85b4b9389b9fa41d4d3f7f425ff34ffb8eabb9b494f646967e48f2f130",
-    "apps/frontend/src/pages/CredentialsPage.tsx": "73fc407947278512fbadbad8f078c63fe08172f102d4c5fb37b037a72ee6f505",
+    "apps/frontend/src/pages/CredentialsPage.tsx": "f68a99857ecb326e876ae93345a9a2cd9b98751d2aba30813b55b1e4f632e46e",
     "apps/frontend/src/studio-v2/contract.ts": null,
     "apps/frontend/src/studio-v2/main.tsx": "f3a79edc436d78be1b6d058ddf50cd9a775ca0b007fbe148908a4fae6ea00b7e",
     "apps/frontend/src/studio-v2/useDesk.ts": "b8cecd271a55ea1a33ce48ddab72aaac9ba347f93eb6f45c18da434821aff32b",
@@ -55,7 +55,7 @@
     "apps/frontend/src/studio/main.tsx": "d89715b303a3e35ba7e59f00b17b43b1f9b5db811641c99382344e2a33bd4e44",
     "apps/frontend/tests/live.test.mjs": "ce5ee8aac0dfa7cfcebbeef1cda19549d2761fb1ee4a3ba3ee017e97cff51e1f",
     "apps/frontend/tests/mock.test.mjs": "17d9748dfd6513e4c9d74ba2fe52e909d427582050c89c48afb966f39c288a1a",
-    "apps/frontend/tests/studio.test.mjs": "dcbf258c685ac6349d04bd2d3b37187e722a26b316d191967adfc718f17a2049"
+    "apps/frontend/tests/studio.test.mjs": "c30b409208c5a6e2d13e0418e0489390e2ff1fb348a1455733a4edeaa8121fe5"
   },
   "kind": "command",
   "reqs": [
@@ -67,11 +67,11 @@
   "started_at": "2026-12-22T13:57:38.144Z",
   "task": "deliver-studio-without-polling/3.1",
   "tool_version": "0.8.0",
-  "verified_at": "2026-12-22T16:29:45.162Z",
+  "verified_at": "2026-12-31T15:03:02.761Z",
   "verify": {
     "command": "npm run build -w apps/frontend && npm run lint -w apps/frontend && npm run test:browser -w apps/frontend",
     "exit": 0,
     "stderr_tail": "[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.",
-    "stdout_sha256": "586fd708ed0ecd53a62288438c1d9ed3f73a3c8b25abf7d9bd6bb3c52598649b"
+    "stdout_sha256": "64e6729c6e5299210cf7d5373c7bf5ab5443449de84f07f95d84059a6b7d63ad"
   }
 }

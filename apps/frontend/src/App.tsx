@@ -2,7 +2,10 @@ import { useState, useEffect } from "react";
 import { JobMonitoring } from "./components/JobMonitoring";
 import { PostsList } from "./components/PostsList";
 import { CredentialsPage } from "./pages/CredentialsPage";
-import { FileText, Activity, Key } from "lucide-react";
+import { AccountWarning } from "./components/AccountWarning";
+import { Button } from "./components/ui/button";
+import { signOut } from "./session/session";
+import { FileText, Activity, Key, LogOut } from "lucide-react";
 import { AccountContextProvider } from "./context/AccountContextProvider";
 import { LiveIndicator } from "./live/LiveIndicator";
 import { LiveProvider } from "./live/LiveProvider";
@@ -32,6 +35,16 @@ function App() {
     const params = new URLSearchParams(window.location.search);
     params.set("tab", tab);
     window.history.pushState({}, "", `${window.location.pathname}?${params}`);
+  };
+
+  const [signOutError, setSignOutError] = useState("");
+  const handleSignOut = async () => {
+    try {
+      await signOut();
+      window.location.reload();
+    } catch {
+      setSignOutError("Could not sign out. Try again.");
+    }
   };
 
   // Handle browser back/forward
@@ -73,11 +86,18 @@ function App() {
                 </a>
               ))}
             </nav>
-            <LiveIndicator />
+            <div className="flex items-center gap-2">
+              <LiveIndicator />
+              <Button variant="ghost" size="sm" onClick={handleSignOut}>
+                <LogOut aria-hidden="true" className="size-4" />Sign out
+              </Button>
+            </div>
+            {signOutError && <p role="alert" className="w-full text-sm text-red-700">{signOutError}</p>}
           </div>
         </header>
 
         <main id="main-content" className="container mx-auto px-4 py-5 sm:py-8">
+          <AccountWarning onOpenAccounts={activeTab === "settings" ? undefined : () => handleTabChange("settings")} />
           {activeTab === "posts" && <PostsList onConnectAccount={() => handleTabChange("settings")} />}
 
           {/* Control Center Tab */}

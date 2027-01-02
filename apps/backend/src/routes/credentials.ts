@@ -6,7 +6,7 @@ import {
   CredentialStatus,
 } from "../models/ThreadsCredential.js";
 import { logger } from "../config/logger.js";
-import { credentialService } from "../services/CredentialService.js";
+import { publicCredential } from "../services/credentialStore.js";
 
 const router = Router();
 const threadsService = new ThreadsService();
@@ -55,9 +55,12 @@ router.post("/setup", async (req, res) => {
       existing.accountName = accountName;
       existing.accountDescription = accountDescription;
       existing.accessToken = accessToken;
-      if (refreshToken) {
-        existing.refreshToken = refreshToken;
-      }
+      // Nothing of the previous token still applies. The worker finds the new expiry. REQ-TOK-001
+      existing.refreshToken = refreshToken || undefined;
+      existing.longLivedAccessToken = undefined;
+      existing.longLivedExpiresAt = undefined;
+      existing.expiresAt = undefined;
+      existing.lastError = undefined;
       existing.status = CredentialStatus.ACTIVE;
       existing.lastRefreshedAt = new Date();
       existing.errorCount = 0;
@@ -125,15 +128,7 @@ router.post("/setup", async (req, res) => {
 router.get("/", async (req, res) => {
   try {
     const credentials = await threadsService.getAllCredentials();
-    // Transform MongoDB _id to id for frontend compatibility
-    const transformed = credentials.map((cred) => {
-      const obj = cred.toObject ? cred.toObject() : cred;
-      return {
-        ...obj,
-        id: (obj as any)._id,
-      };
-    });
-    res.json(transformed);
+    res.json(credentials.map(publicCredential));
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Unknown error";
     res.status(500).json({ error: message });
@@ -149,15 +144,7 @@ router.get("/:userId", async (req, res) => {
     if (!credential) {
       return res.status(404).json({ error: "Credential not found" });
     }
-    // Don't return sensitive secrets
-    const safe = credential.toObject ? credential.toObject() : credential;
-    delete (safe as any).clientSecret;
-    // Add id field for frontend compatibility
-    const obj = {
-      ...safe,
-      id: (safe as any)._id,
-    };
-    res.json(obj);
+    res.json(publicCredential(credential));
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Unknown error";
     res.status(500).json({ error: message });
@@ -186,15 +173,7 @@ router.post("/", async (req, res) => {
       expiresAt: req.body.expiresAt,
     });
 
-    // Return safe version without secrets
-    const safe = credential.toObject ? credential.toObject() : credential;
-    delete (safe as any).clientSecret;
-    // Add id field for frontend compatibility
-    const obj = {
-      ...safe,
-      id: (safe as any)._id,
-    };
-    res.status(201).json(obj);
+    res.status(201).json(publicCredential(credential));
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Unknown error";
     res.status(400).json({ error: message });
@@ -243,15 +222,7 @@ router.post("/:userId/refresh", async (req, res) => {
       return res.status(404).json({ error: "Credential not found" });
     }
     await threadsService.refreshToken(credential);
-    // Return safe version without secrets
-    const safe = credential.toObject();
-    delete (safe as any).clientSecret;
-    // Add id field for frontend compatibility
-    const obj = {
-      ...safe,
-      id: (safe as any)._id,
-    };
-    res.json(obj);
+    res.json(publicCredential(credential));
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Unknown error";
     res.status(400).json({ error: message });
@@ -289,15 +260,10 @@ router.patch("/:id/default", async (req, res) => {
       { isDefault: false }
     );
 
-    // Return transformed response with id field
-    const obj = credential.toObject ? credential.toObject() : credential;
     res.json({
       success: true,
       message: "Credential set as default",
-      data: {
-        ...obj,
-        id: (obj as any)._id,
-      },
+      data: publicCredential(credential),
     });
   } catch (error: unknown) {
     logger.error(`Error setting credential as default:`, error);

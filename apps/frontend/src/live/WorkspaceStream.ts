@@ -1,3 +1,4 @@
+import { announce, sessionEnded, sessionRestored } from "../session/session";
 import type { EventResource, WorkspaceEvent } from "../../../../shared/events";
 
 // connecting: no answer yet. live: the stream is open and every visible read succeeded.
@@ -52,6 +53,7 @@ export class WorkspaceStream {
   start() {
     this.started = true;
     window.addEventListener("online", this.reconnect);
+    window.addEventListener(sessionRestored, this.reconnect);
     window.addEventListener("pageshow", this.restored);
     document.addEventListener("resume", this.reconnect);
     document.addEventListener("visibilitychange", this.visibility);
@@ -61,6 +63,7 @@ export class WorkspaceStream {
   stop() {
     this.started = false;
     window.removeEventListener("online", this.reconnect);
+    window.removeEventListener(sessionRestored, this.reconnect);
     window.removeEventListener("pageshow", this.restored);
     document.removeEventListener("resume", this.reconnect);
     document.removeEventListener("visibilitychange", this.visibility);
@@ -140,6 +143,7 @@ export class WorkspaceStream {
     this.listen();
     const query = this.scope ? `?accountId=${encodeURIComponent(this.scope)}` : "";
     const response = await fetch(`/api/events${query}`, { signal, cache: "no-store", headers: { Accept: "text/event-stream" } });
+    if (response.status === 401) announce(sessionEnded);
     if (response.status === 403) return "forbidden";
     if (response.status >= 400 && response.status < 500 && response.status !== 429) return "unavailable";
     if (!response.ok || !response.body) return;

@@ -38,6 +38,14 @@ if errorlevel 1 (
 )
 echo [OK] Docker daemon is running
 
+REM Create the password and the encryption key once. Never replace an existing value.
+REM A local setup in apps\backend\.env already chose the values, so reuse them.
+echo.>> .env
+for %%V in (OPERATOR_PASSWORD:12 CREDENTIALS_KEY:32) do for /f "tokens=1,2 delims=:" %%A in ("%%V") do (
+    findstr /r /c:"^%%A=." .env >nul || findstr /r /c:"^%%A=." apps\backend\.env >> .env 2>nul || powershell -NoProfile -Command "$b = New-Object byte[] %%B; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [IO.File]::AppendAllText((Join-Path (Get-Location) '.env'), \"`r`n%%A=\" + [BitConverter]::ToString($b).Replace('-','').ToLower() + \"`r`n\")"
+)
+echo [OK] Sign in with the OPERATOR_PASSWORD from .env. Keep a copy of that file.
+
 REM Menu
 :menu
 echo.
@@ -105,10 +113,10 @@ echo ========================================
 echo Access Your Application
 echo ========================================
 echo.
-echo Frontend (React App): http://localhost
-echo Backend API: http://localhost:3001
-echo MongoDB: mongodb://localhost:27017
-echo Redis: redis://localhost:6379
+echo Frontend (React App): http://localhost:3002
+echo Backend API: http://localhost:8080
+echo MongoDB: mongodb://localhost:27018/?directConnection=true
+echo Redis: redis://localhost:6380
 echo.
 echo View logs: docker-compose logs -f
 echo Stop services: docker-compose down

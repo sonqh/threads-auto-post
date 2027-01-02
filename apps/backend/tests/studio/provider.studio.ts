@@ -132,7 +132,7 @@ it("hands an unsent post and reply to the next worker on shutdown", async () => 
 
 // Covers: REQ-WAKE-003
 it("shares one token refresh between concurrent callers", async () => {
-  const { insertedId } = await ThreadsCredential.collection.insertOne({ threadsUserId: "refresh", accountName: "Refresh", userId: "u", accessToken: "old",
+  const { _id: insertedId } = await ThreadsCredential.create({ threadsUserId: "refresh", accountName: "Refresh", userId: "u", accessToken: "old",
     clientId: "c", clientSecret: "s", redirectUri: "r", status: "ACTIVE", errorCount: 0 });
   answer = () => ({ data: { access_token: "new", expires_in: 100 } });
   const copies = await Promise.all([1, 2, 3].map(() => ThreadsCredential.findById(insertedId)));

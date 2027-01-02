@@ -13,6 +13,8 @@ async function studio(t, { path = "/studio-v2", viewport } = {}) {
   const server = await createServer({
     configFile: "vite.mock.config.ts", cacheDir: `node_modules/.vite-desk-test-${servers++}`, logLevel: "silent",
     server: { port: 0, hmr: false, watch: null },
+    // Without HMR, a page cannot reload when an old cache lacks a new dependency.
+    optimizeDeps: { force: true },
   });
   t.after(() => server.close());
   assert.equal(server.config.server.proxy, undefined);

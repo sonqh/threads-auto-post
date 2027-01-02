@@ -9,7 +9,6 @@ interface CredentialInputs {
   accountName: string;
   threadsUserId: string;
   accessToken: string;
-  refreshToken: string;
   accountDescription?: string;
 }
 
@@ -26,7 +25,6 @@ export const CredentialsSetup: React.FC<{
     accountName: "",
     threadsUserId: "",
     accessToken: "",
-    refreshToken: "",
     accountDescription: "",
   });
 
@@ -99,7 +97,6 @@ export const CredentialsSetup: React.FC<{
         accountName: credentials.accountName.trim(),
         threadsUserId: credentials.threadsUserId.trim(),
         accessToken: credentials.accessToken.trim(),
-        refreshToken: credentials.refreshToken.trim(),
         accountDescription: credentials.accountDescription?.trim(),
       });
 
@@ -109,7 +106,6 @@ export const CredentialsSetup: React.FC<{
           accountName: "",
           threadsUserId: "",
           accessToken: "",
-          refreshToken: "",
           accountDescription: "",
         });
 
@@ -266,26 +262,7 @@ export const CredentialsSetup: React.FC<{
               </p>
             )}
             <p className="mt-1 text-xs text-gray-500">
-              OAuth access token for API authentication
-            </p>
-          </div>
-
-          {/* Refresh Token */}
-          <div>
-            <label className="block text-sm font-medium mb-2">
-              Refresh Token (Optional)
-            </label>
-            <Input
-              type={showRawMode ? "text" : "password"}
-              placeholder="Your refresh token (optional)..."
-              value={credentials.refreshToken}
-              onChange={(e) =>
-                handleInputChange("refreshToken", e.target.value)
-              }
-              disabled={loading}
-            />
-            <p className="mt-1 text-xs text-gray-500">
-              Used to automatically refresh access tokens
+              Use a long-lived token. The app renews it before it expires. To replace a token, enter the same Threads User ID again.
             </p>
           </div>
 
@@ -313,7 +290,7 @@ export const CredentialsSetup: React.FC<{
               <li>Go to Threads Business Account Settings</li>
               <li>Navigate to Apps & Accounts → Connected Experiences</li>
               <li>Click "Generate Token" or view existing tokens</li>
-              <li>Copy the User ID, Access Token, and Refresh Token</li>
+              <li>Copy the User ID and a long-lived Access Token</li>
               <li>Paste them in the form above</li>
             </ol>
           </div>
@@ -336,7 +313,6 @@ export const CredentialsSetup: React.FC<{
                   accountName: "",
                   threadsUserId: "",
                   accessToken: "",
-                  refreshToken: "",
                   accountDescription: "",
                 })
               }

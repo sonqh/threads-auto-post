@@ -4,6 +4,8 @@ import {
   IThreadsCredential,
   CredentialStatus,
 } from "../models/ThreadsCredential.js";
+import { log } from "../config/logger.js";
+import { afterFailure, afterRenewal } from "./tokenRenewal.js";
 
 interface TokenResponse {
   access_token: string;
@@ -18,12 +20,17 @@ interface MeResponse {
 }
 
 // Shared by every instance, because callers create their own.
-const refreshes = new Map<string, Promise<void>>();
+// The value is the reason of a failed renewal.
+const refreshes = new Map<string, Promise<string | undefined>>();
+
+const renewed = ["accessToken", "longLivedAccessToken", "refreshToken", "expiresAt", "longLivedExpiresAt", "refreshAt",
+  "lastRefreshedAt", "errorCount", "lastError", "status"] as const;
 
 export class ThreadsService {
   private apiVersion: string = "v1.0";
   private baseUrl: string = `https://graph.threads.net/${this.apiVersion}`;
   private tokenUrl: string = "https://graph.threads.net/access_token";
+  private refreshUrl: string = "https://graph.threads.net/refresh_access_token";
 
   /**
    * Exchange authorization code for access token (OAuth callback)
@@ -90,56 +97,64 @@ export class ThreadsService {
   }
 
   /**
-   * Refresh access token using refresh_token or long-lived token.
+   * Renew the token of one account and load the result into the given document.
    * Concurrent callers for one account share a single request. REQ-WAKE-003
    */
   async refreshToken(credential: IThreadsCredential): Promise<void> {
-    const id = String(credential._id);
-    const running = refreshes.get(id);
-    if (running) {
-      await running;
-      const current = await ThreadsCredential.findById(id).lean();
-      if (current) credential.set(current);
-      return;
+    const failure = await this.renew(credential);
+    const current = await ThreadsCredential.findById(credential._id);
+    if (current) {
+      for (const field of renewed) credential.set(field, current.get(field));
     }
-    const refresh = this.requestRefresh(credential).finally(() => refreshes.delete(id));
-    refreshes.set(id, refresh);
-    await refresh;
+    if (failure) throw new Error(`Failed to refresh token: ${failure}`);
   }
 
-  private async requestRefresh(credential: IThreadsCredential): Promise<void> {
+  /**
+   * The worker calls this at the stored deadline. The outcome and the next deadline are in MongoDB. REQ-TOK-001
+   */
+  async renewDue(credential: IThreadsCredential): Promise<void> {
+    const failure = await this.renew(credential);
+    const fields = { accountId: String(credential._id) };
+    if (failure) log.warn("Token renewal failed", { ...fields, reason: failure });
+    else log.info("Token renewed", fields);
+  }
+
+  private renew(credential: IThreadsCredential) {
+    const id = String(credential._id);
+    const running = refreshes.get(id) ?? this.requestRefresh(credential).finally(() => refreshes.delete(id));
+    refreshes.set(id, running);
+    return running;
+  }
+
+  private async requestRefresh(credential: IThreadsCredential): Promise<string | undefined> {
+    // Match the stored ciphertext, so that a token which the operator saved meanwhile stays. SCN-TOK-001-3
+    const stored = (field: string): unknown => credential.get(field, null, { getters: false }) ?? null;
+    const same = { _id: credential._id, accessToken: stored("accessToken"), longLivedAccessToken: stored("longLivedAccessToken") };
     try {
-      const refreshResponse = await axios.post(this.tokenUrl, {
-        grant_type: "th_refresh_token",
-        access_token: credential.refreshToken || credential.accessToken,
-      }, { timeout: 30_000 });
-
-      const newAccessToken = refreshResponse.data.access_token;
-      const expiresIn = refreshResponse.data.expires_in || 5184000;
-
-      // Update credential
-      credential.accessToken = newAccessToken;
-      credential.expiresAt = new Date(Date.now() + expiresIn * 1000);
-      credential.lastRefreshedAt = new Date();
-      credential.errorCount = 0;
-      credential.lastError = undefined;
-      credential.status = CredentialStatus.ACTIVE;
-
-      await credential.save();
+      const { data } = await axios.get<Partial<TokenResponse>>(this.refreshUrl, {
+        params: { grant_type: "th_refresh_token", access_token: credential.longLivedAccessToken || credential.accessToken },
+        timeout: 30_000,
+      });
+      if (!data.access_token) throw new Error("Threads returned no token");
+      const expiresAt = new Date(Date.now() + (data.expires_in || 5184000) * 1000);
+      await ThreadsCredential.updateOne(same, {
+        $set: { accessToken: data.access_token, expiresAt, refreshAt: afterRenewal(expiresAt), lastRefreshedAt: new Date(),
+          errorCount: 0, status: CredentialStatus.ACTIVE },
+        $unset: { longLivedAccessToken: 1, longLivedExpiresAt: 1, refreshToken: 1, lastError: 1 },
+      });
+      return undefined;
     } catch (error) {
-      const message = this.extractErrorMessage(error);
-
-      // Update error count
-      credential.errorCount += 1;
-      credential.lastError = message;
-
-      // Revoke after 3 failed refresh attempts
-      if (credential.errorCount >= 3) {
-        credential.status = CredentialStatus.REVOKED;
-      }
-
-      await credential.save();
-      throw new Error(`Failed to refresh token: ${message}`);
+      const lastError = this.extractErrorMessage(error);
+      const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+      const { expiresAt } = credential;
+      const expired = expiresAt && expiresAt.getTime() <= Date.now();
+      await ThreadsCredential.updateOne(same, {
+        $inc: { errorCount: 1 },
+        ...(expired
+          ? { $set: { lastError, status: CredentialStatus.EXPIRED }, $unset: { refreshAt: 1 } }
+          : { $set: { lastError, refreshAt: afterFailure(!status || status === 429 || status >= 500, expiresAt) } }),
+      });
+      return lastError;
     }
   }
 
@@ -159,11 +174,11 @@ export class ThreadsService {
   }
 
   /**
-   * Get all active credentials
+   * Get the accounts that the operator uses or has to repair. REQ-CRED-002
    */
   async getAllCredentials(): Promise<IThreadsCredential[]> {
     return ThreadsCredential.find({
-      status: CredentialStatus.ACTIVE,
+      status: { $in: [CredentialStatus.ACTIVE, CredentialStatus.EXPIRED] },
     }).sort({ createdAt: -1 });
   }
 
@@ -240,11 +255,9 @@ export class ThreadsService {
 
   private extractErrorMessage(error: unknown): string {
     if (axios.isAxiosError(error)) {
-      return (
-        error.response?.data?.error_description ||
-        error.response?.data?.error ||
-        error.message
-      );
+      // Threads reports an object with a message. The OAuth routes report plain text.
+      const data = error.response?.data;
+      return String(data?.error_description || data?.error?.message || data?.error || error.message);
     }
     if (error instanceof Error) {
       return error.message;

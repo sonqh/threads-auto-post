@@ -39,7 +39,9 @@ Three rules explain most of the design:
 
 **PublishingExecution** ([PublishingExecution.ts](./apps/backend/src/models/PublishingExecution.ts)) holds one accepted request to publish one post. It keeps a copy of the content, so a later edit cannot change what the worker sends. It also records the Threads container, the start of the send, and the result. The comment has its own state in the same record.
 
-**ThreadsCredential** ([ThreadsCredential.ts](./apps/backend/src/models/ThreadsCredential.ts)) holds the accounts and their tokens. The tokens are not encrypted.
+**ThreadsCredential** ([ThreadsCredential.ts](./apps/backend/src/models/ThreadsCredential.ts)) holds the accounts, their tokens, and the date of the next renewal. The tokens and client secrets are encrypted with AES-256-GCM. The key is `CREDENTIALS_KEY`. API answers contain only the public fields of an account.
+
+**OperatorSession** ([OperatorSession.ts](./apps/backend/src/models/OperatorSession.ts)) holds the open sign-ins. MongoDB removes them when they end.
 
 Post status:
 
@@ -102,10 +104,11 @@ A comment failure never changes a published post. The worker splits a long comme
 | Interrupted publish or comment | End of the claim |
 | Result that is not yet copied to the post | 5 seconds |
 | Comment retry | `commentRetryAt` |
+| Token renewal | `refreshAt` |
 
 It reads MongoDB only when one of these events occurs:
 
-- A post or an execution changed.
+- A post, an execution, or an account changed.
 - The timer for the earliest deadline ended.
 - The change stream opened again.
 - Redis returned, or it lost or stalled a job.
@@ -114,6 +117,12 @@ It reads MongoDB only when one of these events occurs:
 The worker reads 50 rows of each kind at a time and in turn, so a long list of one kind cannot block the others. A row that fails gets five more attempts within about a minute. Then it waits for the next event or sweep.
 
 After a restart, the worker reads the stored state and continues. Overdue posts publish immediately, within the job limits.
+
+### Token renewal
+
+[ThreadsService.ts](./apps/backend/src/services/ThreadsService.ts) renews a token 10 days before it expires. Threads renews only a token that still works, so the old token has to be valid. A renewal never delays a due post.
+
+After a temporary failure the worker tries again in an hour. After a refusal it tries again in a day. The account stays active until the token expires. Then its status becomes `EXPIRED`, and the operator has to enter a new token. A token that the operator enters during a renewal is kept.
 
 ### Recurring schedules and time zones
 
@@ -131,9 +140,20 @@ When the stream ends, the page keeps its data and shows that it can be old. It c
 
 The nginx configuration of the frontend turns off buffering for `/api/events`. A different proxy must do the same.
 
+## Sign-in
+
+[session.ts](./apps/backend/src/routes/session.ts) protects every route under `/api`. `/health` and `/ready` stay open for the health checks.
+
+1. `POST /api/session` compares the password with `OPERATOR_PASSWORD` and sets a cookie for 14 days. Scripts in the page cannot read the cookie.
+2. MongoDB stores only a keyed hash of the session, not the cookie value. The password is the key, so a new password ends every session.
+3. The API refuses requests that the browser sends from another site or port.
+4. When a request gets `401`, [SessionGate.tsx](./apps/frontend/src/session/SessionGate.tsx) asks for the password above the open page. Text that is not saved stays.
+
+Five wrong passwords within a minute block new sign-ins for everyone for a short time. The API cannot trust the client address, so the limit is not for each client. Each API process counts on its own.
+
 ## Studio
 
-Studio uses its own API at `/api/desk`. The API provides it only when `STUDIO_TRUSTED_OPERATOR=true`. Studio has no login. It shows only accounts that belong to the configured operator (`ADMIN_USER_ID`, default `admin`).
+Studio uses its own API at `/api/desk`. The API provides it only when `STUDIO_TRUSTED_OPERATOR=true`. Studio uses the same sign-in. It shows only accounts that belong to the configured operator (`ADMIN_USER_ID`, default `admin`).
 
 Each action sends the `revision` that the user saw. The server answers with a conflict if the post changed after that, and Studio keeps the text that the user typed. Database writes run in a transaction, and queue jobs start only after it commits.
 
@@ -141,17 +161,18 @@ Each action sends the `revision` that the user saw. The server answers with a co
 
 | Path | Purpose |
 | --- | --- |
+| `/api/session` | Sign in, check the session, and sign out |
 | `/api/posts` | Create, edit, schedule, cancel, publish, retry, bulk actions |
 | `/api/posts/monitoring/*` | Queue health, statistics, and recent jobs |
 | `/api/excel` | Duplicate check, import, and bulk deletion |
-| `/api/credentials` | Accounts and tokens |
+| `/api/credentials` | Accounts. Accepts tokens but never returns them. |
 | `/api/content/suggestions` | Optional draft suggestions. Needs the `CONTENT_LLM_*` keys. |
 | `/api/desk` | Studio |
 | `/api/events` | Event stream |
 | `/health` | The API process runs |
 | `/ready` | The API can do its work |
 
-`/api/accounts` answers `401` to every request, because the app has no login. The UI uses `/api/credentials`.
+`/api/accounts` is an older account API. The UI uses `/api/credentials`.
 
 The [routes directory](./apps/backend/src/routes/) has the full list of endpoints.
 
@@ -159,7 +180,9 @@ The [routes directory](./apps/backend/src/routes/) has the full list of endpoint
 
 ### Startup
 
-The worker checks its environment before it schedules or sends anything. It stops with an explanation in these cases:
+The API does not start without `OPERATOR_PASSWORD`. The API and the worker do not start without a valid `CREDENTIALS_KEY`, or when the key cannot read a stored token.
+
+The worker checks its environment before it schedules or sends anything. It also stops with an explanation in these cases:
 
 - MongoDB is not a replica set or has no writable primary.
 - A worker from an older release is still connected to the queue.
@@ -185,6 +208,7 @@ On `SIGTERM` the worker takes no new work and lets an active send finish. Work t
 | MongoDB is away | Nothing publishes and pages show old data. | Both processes open the change stream again and read the stored state. |
 | Worker stops before a send | The post waits. | The next worker continues with the same container. After a crash this can take 15 minutes, until the claim ends. |
 | Worker stops during a send | The result is unknown. | When the claim ends, a worker checks the container. The post usually needs a review. |
+| A token cannot be renewed | Posts continue until the token expires. The UI names the account. | The worker tries again. Enter a new token if it continues. |
 | Threads refuses the post | The post is `FAILED`. | Correct the cause and retry. |
 
 ## Troubleshooting

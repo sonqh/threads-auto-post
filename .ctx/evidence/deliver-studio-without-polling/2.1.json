@@ -16,7 +16,7 @@
     "shared/events.d.ts"
   ],
   "files": {
-    "apps/backend/src/index.ts": "12f4b242eff781e73777934c9ef85dc1b0233e02c85d5cff00f2a5f973693702",
+    "apps/backend/src/index.ts": "0693e887bd48d2c7f531c3225c0dffad424a76d162b331923b75568f740a7e86",
     "apps/backend/src/routes/desk.ts": "0c3bd3bd77f76c6f44e11a8a51523ad342e5fd8e41d553623e6a5611d9e57704",
     "apps/backend/src/routes/events.ts": "c5e0d8e4d361092c1c009a6a5c13f8302161f3ae7554b9e8777ced82610f91aa",
     "apps/backend/src/services/ChangeSource.ts": "4c3f63efd805e8b2c5d7a6a20460f74b4236de039cc78f43a48660faf0e0c06e",
@@ -39,11 +39,11 @@
   "started_at": "2026-12-22T13:45:17.219Z",
   "task": "deliver-studio-without-polling/2.1",
   "tool_version": "0.8.0",
-  "verified_at": "2026-12-22T16:29:45.162Z",
+  "verified_at": "2026-12-31T15:03:02.761Z",
   "verify": {
     "command": "npm run build -w apps/backend && npm run test:studio:isolated",
     "exit": 0,
     "stderr_tail": "",
-    "stdout_sha256": "70a116ffaf9b3a2f1d8ac83d31a1e1a9cd5e25de6b8a366ebeaeef5c2c32bebe"
+    "stdout_sha256": "310c59ff59980ea1a9506d83a833b2bcdb380799d1febce88a2d8dcbb90c0f56"
   }
 }

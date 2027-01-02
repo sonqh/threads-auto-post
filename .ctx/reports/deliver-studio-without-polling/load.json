@@ -1,14 +1,14 @@
 {
-  "finishedAt": "2026-12-22T16:20:56.666Z",
-  "commit": "d7a7459",
+  "finishedAt": "2026-12-31T14:58:07.448Z",
+  "commit": "835d53a",
   "machine": {
-    "cpu": "Apple M4 Pro",
-    "cores": 14,
-    "memoryGb": 48
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "cores": 4,
+    "memoryGb": 16
   },
   "versions": {
-    "node": "v24.22.1",
-    "mongodb": "9.0.8"
+    "node": "v22.24.0",
+    "mongodb": "9.0.9"
   },
   "workload": {
     "posts": 10000,
@@ -21,49 +21,49 @@
   },
   "latencyMs": {
     "list": {
-      "count": 2400,
-      "p50": 20,
-      "p95": 52,
-      "max": 63
+      "count": 2415,
+      "p50": 24,
+      "p95": 35,
+      "max": 65
     },
     "detail": {
-      "count": 1800,
-      "p50": 8,
-      "p95": 13,
-      "max": 29
+      "count": 1810,
+      "p50": 9,
+      "p95": 11,
+      "max": 30
     },
     "calendar": {
-      "count": 600,
+      "count": 603,
       "p50": 9,
-      "p95": 16,
-      "max": 22
+      "p95": 11,
+      "max": 32
     },
     "search": {
-      "count": 1200,
-      "p50": 22,
-      "p95": 50,
-      "max": 62
+      "count": 1207,
+      "p50": 23,
+      "p95": 36,
+      "max": 87
     }
   },
   "errors": 0,
   "freshnessMs": {
     "count": 119,
-    "p50": 232,
-    "p95": 340,
-    "max": 357
+    "p50": 245,
+    "p95": 325,
+    "max": 334
   },
   "dispatchMs": {
     "count": 59,
-    "p50": 18,
-    "p95": 31,
-    "max": 34,
+    "p50": 12,
+    "p95": 32,
+    "max": 35,
     "scheduled": 59,
     "early": 0
   },
   "collectionScans": [],
   "burst": {
     "changes": 100,
-    "ms": 36,
+    "ms": 82,
     "listReads": 1,
     "detailReads": 1
   },
@@ -72,15 +72,15 @@
     "leakedConnections": 0
   },
   "recovery": {
-    "startMs": 74,
+    "startMs": 137,
     "backlog": 120,
-    "enqueuedMs": 276
+    "enqueuedMs": 642
   },
-  "sends": 69,
+  "sends": 68,
   "repeatedSends": 0,
   "apiMemoryMb": {
-    "start": 308,
-    "end": 311,
-    "max": 311
+    "start": 152,
+    "end": 155,
+    "max": 155
   }
 }

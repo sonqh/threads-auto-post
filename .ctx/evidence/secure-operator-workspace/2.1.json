@@ -1,0 +1,38 @@
+{
+  "at": "2026-12-31T14:10:59.259Z",
+  "bundle_chars": 6843,
+  "diff": [
+    "apps/backend/src/app.ts",
+    "apps/backend/src/index.ts",
+    "apps/backend/src/models/OperatorSession.ts",
+    "apps/backend/src/routes/session.ts",
+    "apps/backend/src/services/operatorSession.ts",
+    "apps/backend/tests/integration/OperatorSession.test.ts",
+    "apps/backend/vitest.config.ts",
+    "apps/backend/vitest.studio.ts"
+  ],
+  "files": {
+    "apps/backend/src/app.ts": "c8b843c2206f29381358e00fccdee5e72e8cb300ea371fa128b8adebc4cd53d8",
+    "apps/backend/src/index.ts": "82da6c44e135a42581431d6f54d611f43077080dfff001471fd4f96d65eb8c04",
+    "apps/backend/src/models/OperatorSession.ts": "660107aea6c2df36819ac532d648afe92f959fd765f6be67d55fd2ab0e465f3c",
+    "apps/backend/src/routes/session.ts": "5c2098b65d8ccf5c68e72ed66acd415aa06bccaf17c23437f913f4962eb3a78d",
+    "apps/backend/src/services/operatorSession.ts": "7f46aacadc5712e8658c1462a704c0124e9cc13e860b56cc9355456e98174c84",
+    "apps/backend/tests/integration/OperatorSession.test.ts": "c6dc80a5fb6439795ac3dd483cd57206998766674e64ee423efff0c88190b757",
+    "apps/backend/vitest.config.ts": "d981e8ce98783906ddbad9b80f43caea5f62f2181a22cde168f3483962735776",
+    "apps/backend/vitest.studio.ts": "22ddef7f2a1fabb0ba8b63ea9e8b7b9de8af83190a37f36613763ba3f3252657"
+  },
+  "kind": "command",
+  "reqs": [
+    "REQ-ACC-001"
+  ],
+  "started_at": "2026-12-31T14:09:31.049Z",
+  "task": "secure-operator-workspace/2.1",
+  "tool_version": "0.9.0",
+  "verified_at": "2027-01-02T18:24:40.168Z",
+  "verify": {
+    "command": "npm run build -w apps/backend && npm run test:integration:isolated tests/integration/OperatorSession.test.ts",
+    "exit": 0,
+    "stderr_tail": "(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:\n  - `__dirname` (vitest.config.ts:17:25). Use `import.meta.dirname` instead\nSet `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.",
+    "stdout_sha256": "0971e422fa35bafa2559513a7bbf90704b812000462ca72faef0239c59fd2601"
+  }
+}

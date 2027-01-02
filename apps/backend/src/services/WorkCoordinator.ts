@@ -2,15 +2,18 @@ import { Types, type FilterQuery, type Model } from "mongoose";
 import { log } from "../config/logger.js";
 import { Post, PostStatus, type IPost } from "../models/Post.js";
 import { PublishingExecution, type PublishingExecutionData } from "../models/PublishingExecution.js";
+import { CredentialStatus, ThreadsCredential, type IThreadsCredential } from "../models/ThreadsCredential.js";
 import type { Change, ChangeListener } from "./ChangeSource.js";
 import { commentPublishingService, retryLimit, type CommentPublishingService } from "./CommentPublishingService.js";
 import { publishingService, type PublishingService } from "./PublishingService.js";
+import { threadsService } from "./ThreadsService.js";
 
 const pageSize = 50;
 const concurrency = 10;
 const longestTimer = 2 ** 31 - 1;
 
-type Source = "post" | "execution";
+type Source = "post" | "execution" | "credential";
+const everySource = ["post", "execution", "credential"] as const;
 
 // One kind of due work. The deadline is the stored date in `field`.
 interface Lane<T> {
@@ -100,7 +103,18 @@ export class WorkCoordinator implements ChangeListener {
         run: (row) => replies.syncTerminalState(row),
       }),
     ];
-    this.lanes = [schedules, ...recovery] as unknown as Lane<Row>[];
+    // REQ-TOK-001. The request can take 30 seconds, so due posts do not wait for it.
+    // The stored outcome changes the row, and that change sets the next deadline.
+    const tokens: Lane<IThreadsCredential> = {
+      name: "token-renewal", source: "credential", model: ThreadsCredential, field: "refreshAt",
+      filter: { status: CredentialStatus.ACTIVE },
+      run: async (row) => {
+        void threadsService.renewDue(row).catch((error: unknown) => log.warn("Token renewal was not stored", {
+          accountId: String(row._id), error: error instanceof Error ? error.message : "Unknown error",
+        }));
+      },
+    };
+    this.lanes = [schedules, ...recovery, tokens] as unknown as Lane<Row>[];
   }
 
   get health() { return { events: this.isLive, queue: this.queueAvailable }; }
@@ -124,7 +138,7 @@ export class WorkCoordinator implements ChangeListener {
   }
 
   change(change: Change) {
-    if (change.kind !== "credential" && !change.bookkeeping) this.wake(change.kind);
+    if (!change.bookkeeping) this.wake(change.kind);
   }
 
   // Redis came back, or it reported that a job left the queue without finishing.
@@ -138,7 +152,7 @@ export class WorkCoordinator implements ChangeListener {
   private audit() {
     this.auditing = true;
     this.retries.clear();
-    this.wake("post", "execution");
+    this.wake(...everySource);
   }
 
   // The only repeating read. It repairs a loss that no signal reported. SCN-WAKE-002-3
@@ -157,7 +171,8 @@ export class WorkCoordinator implements ChangeListener {
   // REQ-PUSH-005. An operator can ask for the same reconciliation for one account. It never sends directly.
   async repair(accountId: string, dryRun: boolean): Promise<Record<string, number>> {
     const counts: Record<string, number> = {};
-    await this.scan(this.lanes, Date.now(), { audit: true, accountId, visit: async (lane, row) => {
+    const delivery = this.lanes.filter((lane) => lane.source !== "credential");
+    await this.scan(delivery, Date.now(), { audit: true, accountId, visit: async (lane, row) => {
       counts[lane.name] = (counts[lane.name] ?? 0) + 1;
       if (dryRun) return;
       try {
@@ -295,6 +310,6 @@ export class WorkCoordinator implements ChangeListener {
     // A distant date needs several timers, but no query before the date itself.
     this.timer = wait > longestTimer
       ? setTimeout(this.arm, longestTimer)
-      : setTimeout(() => this.wake("post", "execution"), wait);
+      : setTimeout(() => this.wake(...everySource), wait);
   };
 }

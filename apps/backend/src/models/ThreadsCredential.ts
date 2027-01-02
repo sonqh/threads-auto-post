@@ -1,4 +1,9 @@
 import mongoose, { Schema, Document } from "mongoose";
+import { decryptSecret, encryptSecret } from "../services/credentialSecrets.js";
+import { renewalAt } from "../services/tokenRenewal.js";
+
+// REQ-CRED-001. A document reads plain text. Lean reads and toObject() return ciphertext.
+const secret = { type: String, set: encryptSecret, get: decryptSecret };
 
 export enum CredentialStatus {
   ACTIVE = "ACTIVE",
@@ -15,7 +20,7 @@ export interface IThreadsCredential extends Document {
 
   // OAuth credentials
   clientId: string;
-  clientSecret: string; // Should be encrypted in DB
+  clientSecret: string;
   redirectUri: string;
 
   // Access tokens
@@ -28,6 +33,7 @@ export interface IThreadsCredential extends Document {
   threadsUserName?: string; // Username from Threads API
   expiresAt?: Date; // When access_token expires
   longLivedExpiresAt?: Date; // When long_lived_access_token expires (60 days)
+  refreshAt?: Date; // When the worker renews the token
 
   // Status
   status: CredentialStatus;
@@ -68,17 +74,18 @@ const ThreadsCredentialSchema = new Schema<IThreadsCredential>(
     },
 
     clientId: { type: String, required: true, index: true },
-    clientSecret: { type: String, required: true }, // Should be encrypted
+    clientSecret: { ...secret, required: true },
     redirectUri: { type: String, required: true },
 
-    accessToken: { type: String, required: true },
-    refreshToken: { type: String },
-    longLivedAccessToken: { type: String },
+    accessToken: { ...secret, required: true },
+    refreshToken: secret,
+    longLivedAccessToken: secret,
 
     threadsUserId: { type: String, required: true, unique: true, index: true },
     threadsUserName: { type: String },
     expiresAt: { type: Date },
     longLivedExpiresAt: { type: Date },
+    refreshAt: { type: Date },
 
     status: {
       type: String,
@@ -102,6 +109,12 @@ ThreadsCredentialSchema.index({ userId: 1, isDefault: 1 });
 ThreadsCredentialSchema.index({ userId: 1, status: 1 });
 ThreadsCredentialSchema.index({ status: 1 });
 ThreadsCredentialSchema.index({ expiresAt: 1 });
+ThreadsCredentialSchema.index({ status: 1, refreshAt: 1 });
+
+// REQ-TOK-001. A saved token always gets a deadline, whichever route stored it.
+ThreadsCredentialSchema.pre("save", function () {
+  if (this.isModified("accessToken")) this.refreshAt = renewalAt(this.expiresAt);
+});
 
 export const ThreadsCredential = mongoose.model<IThreadsCredential>(
   "ThreadsCredential",
