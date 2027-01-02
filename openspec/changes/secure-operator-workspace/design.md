@@ -24,5 +24,5 @@ One Express API and one BullMQ worker share MongoDB. The worker already schedule
 ## Risks / Trade-offs
 
 - A lost key makes the stored tokens unreadable. The operator pastes them again.
-- An older release cannot read encrypted tokens. Back up MongoDB before the upgrade.
+- There is no data migration, because no earlier installation exists.
 - Anyone on the network can hold the sign-in limit. Open sessions continue.

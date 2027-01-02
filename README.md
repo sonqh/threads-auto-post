@@ -56,14 +56,6 @@ Posts publish only while the worker runs. If you use `npm run dev` for the API a
 
 To see the UI without a backend, run `npm run dev:mock`. It uses sample data and publishes nothing.
 
-### Update an older installation
-
-1. Stop the old worker. The new worker does not start while an older one runs.
-2. Add `directConnection=true` to `MONGODB_URI`, as in step 4 above.
-3. Delete `USE_EVENT_DRIVEN_SCHEDULER` and `SCHEDULER_BATCH_WINDOW_MS` from `apps/backend/.env`. The worker does not start when `USE_EVENT_DRIVEN_SCHEDULER` is `false`.
-4. Run `docker-compose up mongodb redis -d` again. Compose recreates MongoDB as a replica set and keeps the data volume. Back up the database first.
-5. Set `OPERATOR_PASSWORD` and `CREDENTIALS_KEY`, as in step 5 above. The first start encrypts the stored tokens. An older release cannot read them after that.
-
 ## Add a Threads account
 
 1. Get the Threads user ID and a long-lived access token from your Meta app. Grant `threads_basic` and `threads_content_publish` for publishing. [Meta for Developers](https://developers.facebook.com/) and [Threads token permissions](https://www.postman.com/meta/threads/documentation/dht3nzz/threads-api?entity=folder-34203612-995a4593-61de-4558-9b26-6c8becae85e4)

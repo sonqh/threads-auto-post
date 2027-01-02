@@ -8,12 +8,12 @@ Tokens stay readable only for the API and the worker.
 
 ### Requirement: REQ-CRED-001 Encrypt stored secrets
 
-The system SHALL store access tokens, refresh tokens and client secrets with authenticated encryption under a key from the environment. It SHALL encrypt existing plain rows at startup. It SHALL refuse to start when the key is missing, malformed or does not match the stored rows.
+The system SHALL store access tokens, refresh tokens and client secrets with authenticated encryption under a key from the environment. It SHALL refuse to start when the key is missing, malformed or does not match the stored rows.
 
-#### Scenario: SCN-CRED-001-1 Upgrade a database with plain tokens
+#### Scenario: SCN-CRED-001-1 Save an account
 
-- **WHEN** the API and the worker start at the same time on rows with plain tokens
-- **THEN** each secret is encrypted once and publishing still receives the original token
+- **WHEN** the operator saves or replaces a token
+- **THEN** MongoDB holds only ciphertext and publishing still receives the original token
 
 #### Scenario: SCN-CRED-001-2 Start with another key
 

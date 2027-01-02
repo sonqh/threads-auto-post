@@ -10,7 +10,7 @@ import { PublishingExecution } from "./models/PublishingExecution.js";
 import { publishingService } from "./services/PublishingService.js";
 import { commentPublishingService } from "./services/CommentPublishingService.js";
 import { shutdown, sleep } from "./services/shutdown.js";
-import { secureStoredCredentials } from "./services/credentialStore.js";
+import { requireMatchingKey } from "./services/credentialStore.js";
 import { ChangeSource } from "./services/ChangeSource.js";
 import { watchQueue } from "./services/queueLifecycle.js";
 import { WorkCoordinator } from "./services/WorkCoordinator.js";
@@ -129,7 +129,7 @@ async function start() {
   await connectDatabase();
   await requireEventSource(mongoose.connection.db!);
   await requireSoleGeneration();
-  await secureStoredCredentials();
+  await requireMatchingKey();
   if (shuttingDown) return;
   changes.start();
   void worker.run().catch((error: unknown) => log.error("Publishing worker stopped", error));

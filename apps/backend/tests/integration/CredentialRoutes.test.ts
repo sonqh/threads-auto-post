@@ -2,7 +2,7 @@ import { once } from "node:events";
 import express from "express";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { decryptSecret, encryptSecret, requireCredentialsKey } from "../../src/services/credentialSecrets.js";
-import { secureStoredCredentials } from "../../src/services/credentialStore.js";
+import { requireMatchingKey } from "../../src/services/credentialStore.js";
 import { ThreadsService } from "../../src/services/ThreadsService.js";
 import { ThreadsCredential } from "../../src/models/ThreadsCredential.js";
 import credentialsRouter from "../../src/routes/credentials.js";
@@ -53,17 +53,14 @@ describe("credential routes", () => {
   });
 
   // Covers: REQ-CRED-001, SCN-CRED-001-1
-  it("encrypts plain rows once when two processes start together", async () => {
+  it("stores only ciphertext on every write and reads the original back", async () => {
     await ThreadsCredential.deleteMany({});
-    const { insertedId } = await ThreadsCredential.collection.insertOne({ threadsUserId: "plain", userId: "admin", accountName: "Plain",
+    const { _id: insertedId } = await ThreadsCredential.create({ threadsUserId: "plain", userId: "admin", accountName: "Plain",
       clientId: "c", clientSecret: "manual-setup", redirectUri: "r", accessToken: "plain-token", status: "ACTIVE" });
-    await Promise.all([secureStoredCredentials(), secureStoredCredentials()]);
     const stored = await raw(insertedId);
     expect(stored?.accessToken).toMatch(/^enc:v1:/);
     expect(stored?.clientSecret).toMatch(/^enc:v1:/);
     expect(stored).not.toHaveProperty("refreshToken");
-    await secureStoredCredentials();
-    expect(await raw(insertedId)).toEqual(stored);
 
     const credential = (await ThreadsCredential.findById(insertedId))!;
     expect(credential).toMatchObject({ accessToken: "plain-token", clientSecret: "manual-setup" });
@@ -77,11 +74,11 @@ describe("credential routes", () => {
 
   // Covers: REQ-CRED-001, SCN-CRED-001-2
   it("refuses a missing or different key and changes no row", async () => {
-    await ThreadsCredential.collection.insertOne({ threadsUserId: "later", accessToken: "still-plain", status: "ACTIVE" });
+    await expect(requireMatchingKey()).resolves.toBeUndefined();
     const before = await ThreadsCredential.collection.find().toArray();
     for (const [key, message] of [["", "openssl"], ["short", "openssl"], ["f".repeat(64), "does not match"]]) {
       vi.stubEnv("CREDENTIALS_KEY", key);
-      await expect(secureStoredCredentials()).rejects.toThrow(message);
+      await expect(requireMatchingKey()).rejects.toThrow(message);
     }
     vi.unstubAllEnvs();
     expect(await ThreadsCredential.collection.find().toArray()).toEqual(before);

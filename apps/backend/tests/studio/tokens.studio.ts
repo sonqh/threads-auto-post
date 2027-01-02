@@ -1,9 +1,8 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from "axios";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { CredentialStatus, ThreadsCredential } from "../../src/models/ThreadsCredential.js";
+import { ThreadsCredential } from "../../src/models/ThreadsCredential.js";
 import { postQueue } from "../../src/queue/postQueue.js";
 import { ChangeSource } from "../../src/services/ChangeSource.js";
-import { secureStoredCredentials } from "../../src/services/credentialStore.js";
 import { ThreadsService } from "../../src/services/ThreadsService.js";
 import { afterFailure, afterRenewal, renewalAt } from "../../src/services/tokenRenewal.js";
 import { WorkCoordinator } from "../../src/services/WorkCoordinator.js";
@@ -97,18 +96,7 @@ it("keeps a token that the operator saved during a renewal", async () => {
 });
 
 // Covers: REQ-TOK-001
-it("gives accounts of an older release a deadline and never loops on a short lifetime", async () => {
-  await ThreadsCredential.collection.insertMany([
-    { threadsUserId: "1", accessToken: "a", status: CredentialStatus.ACTIVE, expiresAt: new Date(Date.now() + 30 * day) },
-    { threadsUserId: "2", accessToken: "b", status: CredentialStatus.ACTIVE },
-    { threadsUserId: "3", accessToken: "c", status: CredentialStatus.REVOKED },
-  ]);
-  await secureStoredCredentials();
-  const [first, second, third] = await ThreadsCredential.find().sort({ threadsUserId: 1 });
-  expect(first.refreshAt).toEqual(new Date(first.expiresAt!.getTime() - 10 * day));
-  expect(second.refreshAt!.getTime()).toBeLessThanOrEqual(Date.now());
-  expect(third.refreshAt).toBeUndefined();
-
+it("never loops on a short lifetime or waits past the expiry", () => {
   const now = Date.now();
   const at = (ms: number) => new Date(now + ms);
   expect(renewalAt(at(day), now)).toEqual(at(0));

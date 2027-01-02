@@ -18,10 +18,10 @@
     "apps/backend/src/services/CredentialService.ts": "f25f81d514101209b16da00c0c73e83d03e75a5dc94df8bf35b2253ffd97eccb",
     "apps/backend/src/services/ThreadsService.ts": "6115e332b9f05b15d9c5229649ef0e57c2aec310ea2ee0be68db767700e01f86",
     "apps/backend/src/services/WorkCoordinator.ts": "3ed0ce2531276a3bb8f90a75310b3bb6be64edbe6946bc894509706753d9c9b2",
-    "apps/backend/src/services/credentialStore.ts": "878ae2a6fb7fc4af336b9e5075c77e0fe74f20a824b537ff5d8529a2ed5aa04a",
+    "apps/backend/src/services/credentialStore.ts": "f4bc231f9443a7efe2159556a8d27746a25ac4f9751e3553202a39539e0b0a8f",
     "apps/backend/src/services/tokenRenewal.ts": "6aeaa48359c924521ae2de5b3ed0607c916e7a477032b928cb4e858d5ac34640",
-    "apps/backend/tests/studio/provider.studio.ts": "a7b5a70786f5cb77cbde195932c570d37fa8805fcc516760adb3cec9dd186be7",
-    "apps/backend/tests/studio/tokens.studio.ts": "7d3dd466abdc79f4c2aa585cc9ab740df1d54352998ce54594bceedf19feb233"
+    "apps/backend/tests/studio/provider.studio.ts": "c880f61880334cf7137e3e4c3198e06f5c2ecb99508136adee47959076f68243",
+    "apps/backend/tests/studio/tokens.studio.ts": "78960581f4ad58e28b1654133345d94ca8bf86a7ee80abe3dce7f2b11fb99ff1"
   },
   "kind": "command",
   "reqs": [
@@ -30,10 +30,11 @@
   "started_at": "2026-12-31T14:11:00.143Z",
   "task": "secure-operator-workspace/3.1",
   "tool_version": "0.9.0",
+  "verified_at": "2027-01-02T18:24:40.168Z",
   "verify": {
     "command": "npm run build -w apps/backend && npm run test:studio:isolated tests/studio/tokens.studio.ts && npm run test:studio:isolated tests/studio/provider.studio.ts && npm run test:studio:isolated tests/studio/recovery.studio.ts",
     "exit": 0,
     "stderr_tail": "",
-    "stdout_sha256": "05e05c241fcbbfa2d0739576cb799c7cf315363405bfe9243c95a604410eb521"
+    "stdout_sha256": "5570ac624045a3bc5be625ce90470c08fdc72925a744ee66a05ba89d1e4cbb2e"
   }
 }

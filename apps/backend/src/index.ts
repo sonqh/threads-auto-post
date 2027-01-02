@@ -1,7 +1,7 @@
 import { connectDatabase } from "./config/database.js";
 import { appConfig } from "./config/env.js";
 import { log, logger } from "./config/logger.js";
-import { secureStoredCredentials } from "./services/credentialStore.js";
+import { requireMatchingKey } from "./services/credentialStore.js";
 import { ChangeSource } from "./services/ChangeSource.js";
 import { watchQueue } from "./services/queueLifecycle.js";
 import { WorkspaceEvents } from "./services/WorkspaceEvents.js";
@@ -18,7 +18,7 @@ const startServer = async () => {
   try {
     requireOperatorPassword();
     await connectDatabase();
-    await secureStoredCredentials();
+    await requireMatchingKey();
     new ChangeSource(workspaceEvents).start();
     watchQueue((available) => workspaceEvents.queueChanged(available));
     app.listen(PORT, (error?: Error) => {

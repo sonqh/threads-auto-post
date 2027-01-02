@@ -180,7 +180,7 @@ The [routes directory](./apps/backend/src/routes/) has the full list of endpoint
 
 ### Startup
 
-The API does not start without `OPERATOR_PASSWORD`. The API and the worker do not start without a valid `CREDENTIALS_KEY`, or when the key cannot read a stored token. At the first start, they encrypt tokens that an older release stored.
+The API does not start without `OPERATOR_PASSWORD`. The API and the worker do not start without a valid `CREDENTIALS_KEY`, or when the key cannot read a stored token.
 
 The worker checks its environment before it schedules or sends anything. It also stops with an explanation in these cases:
 
