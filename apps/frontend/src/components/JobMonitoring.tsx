@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useState, useCallback } from "react";
 import {
   RefreshCw,
   AlertCircle,
@@ -13,6 +13,9 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
 import { getApiErrorMessage, monitoringApi, postsApi } from "../lib/api";
+import { useLiveResource, useLiveScope } from "../live/useLive";
+
+const monitoringResources = ["monitoring"] as const;
 
 interface JobRecord {
   id: string;
@@ -289,6 +292,7 @@ export const JobMonitoring: React.FC = () => {
   const [selectedJob, setSelectedJob] = useState<JobRecord | null>(null);
   const [showFilters, setShowFilters] = useState(false);
 
+  useLiveScope(undefined);
   const loadMonitoringData = useCallback(() => {
     void monitoringApi.getPublishingAttention().then(setPublishing).catch(() => setPublishing(null));
     return Promise.all([
@@ -302,12 +306,16 @@ export const JobMonitoring: React.FC = () => {
         setStats(statsData);
         setRecentJobs(jobsData);
         setLastUpdated(new Date());
+        return true;
       })
       .catch((error: unknown) => {
         setLoadError(getApiErrorMessage(error, "The queue service could not be reached."));
+        return false;
       })
       .finally(() => setLoading(false));
   }, []);
+
+  useLiveResource(monitoringResources, loadMonitoringData);
 
   const fetchMonitoringData = useCallback(() => {
     setLoading(true);
@@ -328,12 +336,6 @@ export const JobMonitoring: React.FC = () => {
       setRetrying(null);
     }
   };
-
-  useEffect(() => {
-    loadMonitoringData();
-    const interval = setInterval(fetchMonitoringData, 10000);
-    return () => clearInterval(interval);
-  }, [fetchMonitoringData, loadMonitoringData]);
 
   const getHealthColor = (status: string): string => {
     switch (status) {

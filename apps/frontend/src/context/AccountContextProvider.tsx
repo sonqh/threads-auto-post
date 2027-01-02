@@ -6,6 +6,9 @@ import {
   type ThreadsAccount,
   type UseAccountContextReturn,
 } from "./AccountContext";
+import { useLiveResource } from "../live/useLive";
+
+const accountResources = ["accounts"] as const;
 
 const initialState: AccountContextState = {
   accounts: [],
@@ -22,8 +25,8 @@ export function AccountContextProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AccountContextState>(initialState);
   const isMountedRef = React.useRef(false);
 
-  const fetchAccounts = useCallback(async (): Promise<void> => {
-    setState((prev) => ({ ...prev, loading: true, error: null }));
+  const loadAccounts = useCallback(async (quiet: boolean): Promise<boolean> => {
+    if (!quiet) setState((prev) => ({ ...prev, loading: true, error: null }));
     try {
       const response = await api.get("/credentials");
       const accounts = response.data || [];
@@ -32,10 +35,17 @@ export function AccountContextProvider({ children }: { children: ReactNode }) {
       setState((prev) => ({
         ...prev,
         accounts,
-        selectedAccountId: defaultAccount?.id || accounts[0]?.id || null,
+        error: null,
+        // A live refresh keeps the operator's choice. An empty value means all accounts.
+        selectedAccountId: prev.isInitialized && prev.selectedAccountId !== null &&
+          (prev.selectedAccountId === "" || accounts.some((a: ThreadsAccount) => a.id === prev.selectedAccountId))
+          ? prev.selectedAccountId
+          : defaultAccount?.id || accounts[0]?.id || null,
         isInitialized: true,
       }));
+      return true;
     } catch (err) {
+      if (quiet) return false;
       const errorMessage =
         err instanceof Error ? err.message : "Failed to fetch accounts";
       setState((prev) => ({
@@ -43,10 +53,15 @@ export function AccountContextProvider({ children }: { children: ReactNode }) {
         error: errorMessage,
         isInitialized: true,
       }));
+      return false;
     } finally {
-      setState((prev) => ({ ...prev, loading: false }));
+      if (!quiet) setState((prev) => ({ ...prev, loading: false }));
     }
   }, []);
+  const fetchAccounts = useCallback(async () => { await loadAccounts(false); }, [loadAccounts]);
+  const refreshAccounts = useCallback(() => loadAccounts(true), [loadAccounts]);
+  // The page needs the accounts before it can open a scoped stream, so the first read does not wait.
+  useLiveResource(accountResources, refreshAccounts, { loaded: true });
 
   const getAccountById = useCallback(
     (id: string): ThreadsAccount | undefined => {

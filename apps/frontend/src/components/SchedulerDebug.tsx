@@ -1,5 +1,8 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useCallback } from "react";
 import { ChevronDown, RefreshCw } from "lucide-react";
+import { useLiveResource } from "../live/useLive";
+
+const queueResources = ["monitoring"] as const;
 
 interface SchedulerLog {
   timestamp: string;
@@ -20,8 +23,6 @@ export const SchedulerDebug: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [logs, setLogs] = useState<SchedulerLog[]>([]);
   const [stats, setStats] = useState<QueueStats | null>(null);
-  const [autoRefresh, setAutoRefresh] = useState(true);
-  const [refreshInterval, setRefreshInterval] = useState(5000); // 5 seconds
 
   // Fetch queue stats
   const fetchStats = useCallback(async () => {
@@ -42,6 +43,7 @@ export const SchedulerDebug: React.FC = () => {
       };
 
       setLogs((prev) => [newLog, ...prev].slice(0, 50)); // Keep last 50 logs
+      return true;
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error);
       const newLog: SchedulerLog = {
@@ -51,23 +53,11 @@ export const SchedulerDebug: React.FC = () => {
       };
       setLogs((prev) => [newLog, ...prev].slice(0, 50));
       console.error("Stats fetch error:", error);
+      return false;
     }
   }, []);
 
-  // Auto-refresh
-  useEffect(() => {
-    if (!autoRefresh) return;
-
-    const timerId = setTimeout(() => {
-      fetchStats();
-    }, 0);
-
-    const interval = setInterval(fetchStats, refreshInterval);
-    return () => {
-      clearTimeout(timerId);
-      clearInterval(interval);
-    };
-  }, [autoRefresh, refreshInterval, fetchStats]);
+  useLiveResource(queueResources, fetchStats);
 
   const getLogColor = (type: string) => {
     switch (type) {
@@ -145,23 +135,6 @@ export const SchedulerDebug: React.FC = () => {
             >
               <RefreshCw size={16} />
             </button>
-            <label className="text-xs flex items-center gap-1 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={autoRefresh}
-                onChange={(e) => setAutoRefresh(e.target.checked)}
-              />
-              Auto
-            </label>
-            <select
-              value={refreshInterval}
-              onChange={(e) => setRefreshInterval(Number(e.target.value))}
-              className="text-xs border border-gray-200 rounded px-1 py-0.5"
-            >
-              <option value={2000}>2s</option>
-              <option value={5000}>5s</option>
-              <option value={10000}>10s</option>
-            </select>
           </div>
 
           {/* Logs */}

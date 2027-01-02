@@ -65,8 +65,10 @@ export const PostRow: React.FC<PostRowProps> = ({
   credentials,
 }) => {
   const [showRecoveryModal, setShowRecoveryModal] = useState(false);
-  const [publishingElapsed, setPublishingElapsed] = useState<number>();
-  const isStuckPublishing = !post.publishingExecutionId && post.status === "PUBLISHING" && (publishingElapsed ?? 0) > 120;
+  const startedAt = post.status === "PUBLISHING" && !post.publishingExecutionId && post.publishingProgress?.startedAt
+    ? new Date(post.publishingProgress.startedAt).getTime() : undefined;
+  const [overdueStart, setOverdueStart] = useState<number>();
+  const isStuckPublishing = startedAt !== undefined && overdueStart === startedAt;
 
   // Enhanced status badge with modern design
   const getStatusBadge = (status: PostStatusType): string => {
@@ -133,25 +135,12 @@ export const PostRow: React.FC<PostRowProps> = ({
   const canSchedule = post.status === "DRAFT";
   const canCancel = post.status === "SCHEDULED";
 
-  // Check if post is stuck in PUBLISHING (more than 2 minutes)
-  // Use useEffect to avoid calling impure Date.now() during render
+  // Offer recovery two minutes after the start. One timer marks that moment.
   useEffect(() => {
-    const checkStuckStatus = () => {
-      if (post.status === "PUBLISHING" && post.publishingProgress?.startedAt) {
-        const timeElapsed =
-          Date.now() - new Date(post.publishingProgress.startedAt).getTime();
-        setPublishingElapsed(Math.max(0, Math.floor(timeElapsed / 1000)));
-      } else {
-        setPublishingElapsed(undefined);
-      }
-    };
-
-    if (post.status !== "PUBLISHING") return;
-    checkStuckStatus();
-    const interval = setInterval(checkStuckStatus, 10000);
-
-    return () => clearInterval(interval);
-  }, [post.status, post.publishingProgress?.startedAt]);
+    if (startedAt === undefined) return;
+    const timer = setTimeout(() => setOverdueStart(startedAt), Math.max(0, startedAt + 120_000 - Date.now()));
+    return () => clearTimeout(timer);
+  }, [startedAt]);
 
   const handleOpenRecoveryModal = () => {
     setShowRecoveryModal(true);
@@ -212,12 +201,6 @@ export const PostRow: React.FC<PostRowProps> = ({
                   currentStep={post.publishingProgress.currentStep}
                   size="sm"
                 />
-                {publishingElapsed !== undefined && (
-                  <span className="text-xs text-gray-400">
-                    {publishingElapsed}
-                    s
-                  </span>
-                )}
               </div>
             )}
 

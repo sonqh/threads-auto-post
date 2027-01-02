@@ -1,48 +1,15 @@
-import { useState, useEffect, useCallback } from "react";
-import { api } from "../lib/api";
+import type { ThreadsAccount } from "../context/AccountContext";
+import { useAccountContext } from "./useAccountContext";
 
-export interface StoredCredential {
-  id: string;
-  accountName: string;
-  threadsUserId: string;
-  threadsUserName?: string;
-  isDefault: boolean;
-  status: string;
-  createdAt: string;
-}
+export type StoredCredential = ThreadsAccount;
 
+// The account context owns the only copy of this list and keeps it current.
 export const useCredentials = () => {
-  const [credentials, setCredentials] = useState<StoredCredential[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const loadCredentials = useCallback(() => {
-    return api
-      .get("/credentials")
-      .then(({ data }) => setCredentials(data))
-      .catch((err: unknown) => {
-        const message =
-          err instanceof Error ? err.message : "Failed to fetch credentials";
-        setError(message);
-        console.error("Error fetching credentials:", err);
-      })
-      .finally(() => setLoading(false));
-  }, []);
-
-  const fetchCredentials = useCallback(() => {
-    setLoading(true);
-    setError(null);
-    return loadCredentials();
-  }, [loadCredentials]);
-
-  useEffect(() => {
-    loadCredentials();
-  }, [loadCredentials]);
-
+  const { accounts, loading, isInitialized, error, fetchAccounts } = useAccountContext();
   return {
-    credentials,
-    loading,
+    credentials: accounts,
+    loading: loading || !isInitialized,
     error,
-    fetchCredentials,
+    fetchCredentials: fetchAccounts,
   };
 };

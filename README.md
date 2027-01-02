@@ -29,9 +29,11 @@ Use Node.js 22.12 or later, npm 10, and Docker with Compose. The frontend also b
 4. Set the MongoDB and Redis host ports in `apps/backend/.env`.
 
    ```bash
-   MONGODB_URI=mongodb://localhost:27018/threads-post-scheduler
+   MONGODB_URI=mongodb://localhost:27018/threads-post-scheduler?directConnection=true
    REDIS_PORT=6380
    ```
+
+   MongoDB runs as a replica set with one member, because the app reads change streams. Compose creates the replica set. Keep `directConnection=true` when you connect from the host.
 
 5. Run each command in a separate terminal from the repository root.
 
@@ -43,26 +45,41 @@ Use Node.js 22.12 or later, npm 10, and Docker with Compose. The frontend also b
 
 6. Open http://localhost:5173.
 
-Scheduled posts need the worker. If you use `npm run dev` for the API and UI, start the worker separately with `npm run dev:worker`.
+Posts publish only while the worker runs. If you use `npm run dev` for the API and UI, start the worker separately with `npm run dev:worker`.
+
+To see the UI without a backend, run `npm run dev:mock`. It uses sample data and publishes nothing.
+
+### Update an older installation
+
+1. Stop the old worker. The new worker does not start while an older one runs.
+2. Add `directConnection=true` to `MONGODB_URI`, as in step 4 above.
+3. Delete `USE_EVENT_DRIVEN_SCHEDULER` and `SCHEDULER_BATCH_WINDOW_MS` from `apps/backend/.env`. The worker does not start when `USE_EVENT_DRIVEN_SCHEDULER` is `false`.
+4. Run `docker-compose up mongodb redis -d` again. Compose recreates MongoDB as a replica set and keeps the data volume. Back up the database first.
 
 ## Add a Threads account
 
 1. Get the Threads user ID and access token from your Meta app. Grant `threads_basic` and `threads_content_publish` for publishing. [Meta for Developers](https://developers.facebook.com/) and [Threads token permissions](https://www.postman.com/meta/threads/documentation/dht3nzz/threads-api?entity=folder-34203612-995a4593-61de-4558-9b26-6c8becae85e4)
-2. Open **Settings** and select the option to add an account.
+2. Open **Accounts** and select the option to add an account.
 3. Enter an account name, the Threads user ID, and the access token. You can also enter a refresh token.
 
 The app uses manual account setup and has no OAuth callback. When you set `THREADS_CLIENT_ID` and `THREADS_CLIENT_SECRET`, the backend copies them into each account it adds. [Account setup route](./apps/backend/src/routes/credentials.ts)
 
 ## Create and schedule posts
 
-- In **Posts Manager**, select a Threads account before you create a post. Enter the post text. Select **Save Changes** to create the draft.
+- In **Posts**, select a Threads account before you create a post. Enter the post text. Select **Save Draft** to create the draft.
 - Use the scheduler to set a time for a draft. Choose `ONCE`, `WEEKLY`, `MONTHLY`, or `DATE_RANGE`.
-- Select multiple posts to schedule them, cancel their schedules, change their status, assign an account, or delete them.
+- Select multiple posts to schedule them, cancel their schedules, or delete them.
 - Open **Control Center** to view the queue and recent jobs.
+
+Open pages update when stored data changes. They do not poll. A page shows **Live** while it receives changes.
 
 A scheduled post normally moves from `DRAFT` to `SCHEDULED`, then `PUBLISHING`. A publish attempt can end in `PUBLISHED` or `FAILED`. The worker tracks comment failures separately and can retry an eligible comment on the published post. [Publishing worker](./apps/backend/src/worker.ts)
 
-The retry API accepts failed posts without a Threads post ID. It restores a failed schedule or returns a manual post to draft. [Retry endpoint](./apps/backend/src/routes/posts.ts#L658)
+You can retry a failed post when Threads did not publish it. When the app cannot tell whether Threads published a post, it marks the post for review and does not send it again. Check the account on Threads before you do anything else with that post. [Publishing service](./apps/backend/src/services/PublishingService.ts)
+
+### Studio
+
+Studio is a second workspace at `/studio-v2`. It shows posts by state, a calendar, and the delivery history of each post. Set `STUDIO_TRUSTED_OPERATOR=true` in `apps/backend/.env` and restart the API to turn it on. It has no login, so turn it on only on a trusted network.
 
 ### Excel format
 
@@ -92,7 +109,9 @@ Compose starts MongoDB, Redis, the API, the worker, and the UI. PM2 runs the API
 | MongoDB | localhost:27018 |
 | Redis | localhost:6380 |
 
-Compose sets `USE_EVENT_DRIVEN_SCHEDULER=false` to select the polling scheduler.
+The backend container is healthy when both the API and the worker are ready. Compose makes every port available on all network interfaces of the computer. Use a firewall when the network is not trusted.
+
+To turn on Studio, set `STUDIO_TRUSTED_OPERATOR=true` in the environment of the `docker-compose` command.
 
 ## Configuration
 
@@ -101,13 +120,15 @@ The backend reads `apps/backend/.env`. The template lists the available keys. [B
 | Key | Default in code | Purpose |
 | --- | --- | --- |
 | `PORT` | `3001` | API port |
-| `MONGODB_URI` | `mongodb://localhost:27017/threads-post-scheduler` | MongoDB connection |
+| `MONGODB_URI` | `mongodb://localhost:27017/threads-post-scheduler` | MongoDB connection. The server must be a replica set. |
 | `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` | `localhost`, `6379`, none | Redis connection |
 | `TZ` | none (template sets `Asia/Ho_Chi_Minh`) | Server timezone for schedules |
-| `USE_EVENT_DRIVEN_SCHEDULER` | off (template sets `true`) | `true` selects the event-driven scheduler. All other values select polling. |
-| `SCHEDULER_BATCH_WINDOW_MS` | `60000` (template sets `5000`) | The event-driven scheduler uses a fixed 5000 ms window. |
-| `WORKER_CONCURRENCY` | `5` | The publishing worker uses a fixed concurrency of five jobs. |
+| `STUDIO_TRUSTED_OPERATOR` | off | `true` turns on Studio and its API |
+| `COMMENT_MAX_RETRIES` | `3` | Retries of a failed comment |
+| `WORKER_HEALTH_PORT` | `3003` | Port of the worker health check. It answers only on the same machine. |
 | `CORS_ORIGIN` | `http://localhost:5173` | Origin the API accepts |
+
+`WORKER_CONCURRENCY` and `JOB_TIMEOUT` are in the template but have no effect. The worker always runs five jobs at a time and starts at most ten per minute.
 
 The frontend needs no environment file. In development, Vite sends `/api` requests to `http://localhost:3001`. [Vite proxy settings](./apps/frontend/vite.config.ts)
 
@@ -115,9 +136,10 @@ Before you change `TZ`, check how the browser and server interpret schedule date
 
 ## Limits
 
-- MongoDB holds access tokens without encryption.
-- A retry can publish a duplicate. A crash can leave a post in `PUBLISHING`. Use the recovery action in the UI or run `npm run cleanup-stuck-posts`. The command changes stored posts.
-- Docker can report the backend as unhealthy while it serves requests. The health check uses port 8080 inside the container. The API listens there on port 3001.
+- MongoDB holds access tokens without encryption, and the account API returns them to the browser.
+- The API has no login. Anyone who can reach it can read and publish posts.
+- MongoDB has one member and no failover. While it is away, nothing publishes. The worker continues when it returns.
+- The worker recovers its own posts after a crash. Posts from older releases can stay in `PUBLISHING`. Use the recovery action in the UI or run `npm run cleanup-stuck-posts`. The command changes stored posts.
 
 ## Development
 
@@ -127,9 +149,14 @@ Before you change `TZ`, check how the browser and server interpret schedule date
 | Build the frontend | `npm run build --workspace=@thread-auto-post/frontend` |
 | Lint the frontend | `npm run lint --workspace=@thread-auto-post/frontend` |
 | Run backend integration tests with Docker isolation | `npm run test:integration:isolated` |
+| Run the Studio, scheduling and recovery tests | `npm run test:studio:isolated` |
+| Run the browser tests | `npm run test:browser --workspace=@thread-auto-post/frontend` |
+| Measure load and idle behavior | `npm run build && npm run test:studio:performance` |
 | Run the backend test runner with manually isolated services | `npm run test:run --workspace=@thread-auto-post/backend` |
 
-The integration tests delete MongoDB records, delete queues, and flush Redis. The isolation script uses a fresh database name and a dedicated Redis container. If you run the test runner directly, set the MongoDB and Redis targets explicitly. The backend can load `.env` before `.env.test`. [Test cleanup](./apps/backend/tests/integration/setup.ts) and [isolation script](./scripts/test-integration-isolated.sh)
+The integration tests delete MongoDB records, delete queues, and flush Redis. The isolated scripts need Docker. They start their own MongoDB and Redis containers and remove them at the end. If you run the test runner directly, set the MongoDB and Redis targets explicitly. The backend can load `.env` before `.env.test`. [Test cleanup](./apps/backend/tests/integration/setup.ts) and [isolation script](./scripts/test-integration-isolated.sh)
+
+The browser and performance tests need Chromium. To use an installed Google Chrome, set `PLAYWRIGHT_CHANNEL=chrome`. The performance run takes about 17 minutes.
 
 Run `npm exec -- specctx status` to see the active OpenSpec change. Run `npm exec -- specctx gate --strict` to check the spec and its evidence before review. [Repository workflow](./AGENTS.md#spec-driven-development)
 
@@ -139,4 +166,4 @@ Run `npm exec -- specctx status` to see the active OpenSpec change. Run `npm exe
 - [Feature flows from the UI to the worker](./BUSINESS_FEATURES.md)
 - [Instructions for coding agents](./AGENTS.md)
 
-Some setup and behavior details in the architecture and feature guides predate the current code. Check the implementation when they differ.
+The code decides when a guide and the code differ.

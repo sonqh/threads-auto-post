@@ -43,6 +43,7 @@ export interface ScheduleConfig {
 }
 
 export interface IPost extends Document {
+  revision?: number;
   // Excel columns mapping
   excelId?: string; // ID
   topic?: string; // Chủ đề
@@ -128,6 +129,7 @@ export function generateContentHash(
 
 const PostSchema = new Schema<IPost>(
   {
+    revision: { type: Number, default: 0 },
     excelId: { type: String },
     topic: { type: String },
     content: { type: String, required: true },
@@ -214,7 +216,26 @@ const PostSchema = new Schema<IPost>(
   }
 );
 
-// Indexes
+// REQ-DESK-002. Include classic writes, bulk changes and worker projections.
+PostSchema.pre(["updateOne", "updateMany", "findOneAndUpdate"], function () {
+  const update = this.getUpdate();
+  if (!update) return;
+  if (Array.isArray(update)) {
+    update.push({ $set: { revision: { $add: [{ $ifNull: ["$revision", 0] }, 1] } } });
+  } else {
+    update.$inc = { ...update.$inc, revision: 1 };
+  }
+});
+PostSchema.pre("save", function () {
+  if (!this.isNew && this.isModified()) this.$inc("revision", 1);
+});
+
+// REQ-DESK-001
+PostSchema.index({ createdAt: -1, _id: -1 });
+PostSchema.index({ threadsAccountId: 1, createdAt: -1, _id: -1 });
+PostSchema.index({ threadsAccountId: 1, status: 1, scheduledAt: 1, _id: 1 });
+PostSchema.index({ status: 1, scheduledAt: 1, _id: 1 });
+PostSchema.index({ content: "text", topic: "text", comment: "text" }, { default_language: "none" });
 PostSchema.index({ status: 1, scheduledAt: 1 });
 PostSchema.index({ threadsPostId: 1 });
 PostSchema.index({ contentHash: 1, publishedAt: 1 }); // For duplicate detection

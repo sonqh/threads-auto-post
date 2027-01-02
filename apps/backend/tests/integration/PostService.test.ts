@@ -9,7 +9,6 @@ import {
   PostType,
 } from "../../src/models/Post.js";
 import { postQueue } from "../../src/queue/postQueue.js";
-import { getNextExecutionAt } from "../../src/queue/schedulerQueue.js";
 import express from "express";
 import postsRouter from "../../src/routes/posts.js";
 
@@ -231,7 +230,7 @@ describe("PostService Integration Tests", () => {
       }
     });
 
-    it("should trigger scheduler update when deleting scheduled post", async () => {
+    it("should delete a scheduled post", async () => {
       const futureTime = new Date(Date.now() + 60 * 60 * 1000);
       const post = await testSetup.createMockPost({
         status: PostStatus.SCHEDULED,
@@ -284,17 +283,15 @@ describe("PostService Integration Tests", () => {
       const id = post._id.toString();
       const scheduledAt = new Date(Date.now() + 60_000);
       await postService.schedulePost(id, { pattern: SchedulePattern.ONCE, scheduledAt });
-      expect(await getNextExecutionAt()).toBe(scheduledAt.getTime());
 
       const cancelled = await postService.cancelSchedule(id);
 
       expect(cancelled.status).toBe(PostStatus.DRAFT);
       expect(cancelled.scheduledAt).toBeUndefined();
       expect(cancelled.scheduleConfig?.pattern).toBeUndefined();
-      expect(await getNextExecutionAt()).toBeNull();
     });
 
-    it("deletes valid IDs and updates the scheduler even when the batch has malformed IDs", async () => {
+    it("deletes valid IDs even when the batch has malformed IDs", async () => {
       const post = await testSetup.createMockPost();
       const id = post._id.toString();
       const scheduledAt = new Date(Date.now() + 60_000);
@@ -302,7 +299,6 @@ describe("PostService Integration Tests", () => {
 
       expect(await postService.bulkDelete(["invalid", id])).toEqual({ deletedCount: 1 });
       expect(await Post.findById(id)).toBeNull();
-      expect(await getNextExecutionAt()).toBeNull();
     });
   });
 
@@ -328,7 +324,6 @@ describe("PostService Integration Tests", () => {
       expect(updated?.status).toBe(PostStatus.SCHEDULED);
       expect(updated?.scheduledAt?.getTime()).toBeGreaterThan(previousTime.getTime());
       expect(updated?.jobId).toBeUndefined();
-      expect(await getNextExecutionAt()).toBe(updated?.scheduledAt?.getTime());
     });
 
     it("preserves posts with a Threads ID even when marked failed", async () => {

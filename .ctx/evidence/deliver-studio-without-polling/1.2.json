@@ -1,0 +1,41 @@
+{
+  "at": "2026-12-20T10:13:45.973Z",
+  "bundle_chars": 7369,
+  "diff": [
+    "apps/backend/Containerfile",
+    "apps/backend/src/index.ts",
+    "apps/backend/src/models/Post.ts",
+    "apps/backend/src/routes/desk.ts",
+    "apps/backend/src/services/DeskQuery.ts",
+    "apps/backend/tests/studio/desk.studio.ts",
+    "apps/frontend/Dockerfile",
+    "apps/frontend/src/studio-v2/contract.ts",
+    "shared/desk.d.ts"
+  ],
+  "files": {
+    "apps/backend/Containerfile": "d4fcbc571c05c835f7d28d1a4684120ab5063742796f54b8c77285090f4c561c",
+    "apps/backend/src/index.ts": "12f4b242eff781e73777934c9ef85dc1b0233e02c85d5cff00f2a5f973693702",
+    "apps/backend/src/models/Post.ts": "dd324ab5b3dea83cbeffafeb438ae1dd993449b79ac39bc9f70335de7070e115",
+    "apps/backend/src/routes/desk.ts": "0c3bd3bd77f76c6f44e11a8a51523ad342e5fd8e41d553623e6a5611d9e57704",
+    "apps/backend/src/services/DeskQuery.ts": "4da931f503515748b015459f2d7f71e9acbfe159944a0ee97c678bdc186994bb",
+    "apps/backend/tests/studio/desk.studio.ts": "ff767d13d219537e5da4bec5bce15e3fdd8504e5de0b28574909873621c38ad4",
+    "apps/frontend/Dockerfile": "79f2aace8b6d9f4c5d78d67464d6be80d4f83e7f308d7368d47b1f15b79298b4",
+    "apps/frontend/src/studio-v2/contract.ts": null,
+    "shared/desk.d.ts": "0df8d394d2c124c0da2a5943bab1f83f3e9d16a96aaeb98e6223d9d35005d71c"
+  },
+  "kind": "command",
+  "reqs": [
+    "REQ-DESK-001",
+    "REQ-PUSH-004"
+  ],
+  "started_at": "2026-12-20T10:11:11.936Z",
+  "task": "deliver-studio-without-polling/1.2",
+  "tool_version": "0.8.0",
+  "verified_at": "2026-12-22T16:29:45.162Z",
+  "verify": {
+    "command": "npm run build --workspaces && npm run test:studio:isolated",
+    "exit": 0,
+    "stderr_tail": "[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.",
+    "stdout_sha256": "d3f19cd060ccd1359b4d9d7382b45807f6a9caac1492508256dd471c7284826a"
+  }
+}

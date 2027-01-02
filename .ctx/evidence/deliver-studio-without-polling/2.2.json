@@ -1,0 +1,33 @@
+{
+  "at": "2026-12-22T13:51:40.328Z",
+  "bundle_chars": 7797,
+  "diff": [
+    "apps/backend/src/services/PublishingService.ts",
+    "apps/backend/src/services/WorkCoordinator.ts",
+    "apps/backend/src/worker.ts",
+    "apps/backend/tests/studio/deadlines.studio.ts",
+    "scripts/test-studio-isolated.sh"
+  ],
+  "files": {
+    "apps/backend/src/services/PublishingService.ts": "3ff66c6b757f527a56da86790d7971b8e7a345d22cd7d9b070ef2a15499a7035",
+    "apps/backend/src/services/WorkCoordinator.ts": "8ab587f000434633ccec85a9285bd2b6190f4f343d255a04a52b466093557073",
+    "apps/backend/src/worker.ts": "0c311567c5981aefe8173117233916e5af5fb8e676f67cb37ecd2cd2108ee2da",
+    "apps/backend/tests/studio/deadlines.studio.ts": "ea3db7795096bf3be64ed0dc10e018db7f9f199ffd53ced07e70361918405a87",
+    "scripts/test-studio-isolated.sh": "05e51f77a1022849a0e849f0244b2ff9abdafd8e5cc754a8cc8b943381ee5a8d"
+  },
+  "kind": "command",
+  "reqs": [
+    "REQ-WAKE-001",
+    "REQ-PUSH-001"
+  ],
+  "started_at": "2026-12-22T13:49:26.242Z",
+  "task": "deliver-studio-without-polling/2.2",
+  "tool_version": "0.8.0",
+  "verified_at": "2026-12-22T16:29:45.162Z",
+  "verify": {
+    "command": "npm run build -w apps/backend && npm run test:studio:isolated && npm run test:integration:isolated",
+    "exit": 0,
+    "stderr_tail": "",
+    "stdout_sha256": "06baa5caf9203c7d2407fe9d0cd5851c3a567593f2138b825c5fa1f881618164"
+  }
+}

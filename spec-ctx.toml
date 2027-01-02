@@ -32,7 +32,7 @@ depth = 1
 
 [verify]
 # Seconds before task done stops a Verify command.
-timeout_s = 600
+timeout_s = 3600
 
 [gate]
 # Markdown globs that gate lints with the tells and STE linters. Empty means no lint.

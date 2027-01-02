@@ -5,7 +5,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Post } from "../../src/models/Post.js";
 import { PublishingExecution } from "../../src/models/PublishingExecution.js";
 import { postQueue } from "../../src/queue/postQueue.js";
-import { schedulerQueue } from "../../src/queue/schedulerQueue.js";
 import { contentRouter } from "../../src/routes/content.js";
 import { ContentSuggestionService } from "../../src/services/ContentSuggestionService.js";
 import { testSetup } from "./setup.js";
@@ -32,7 +31,7 @@ describe("draft content suggestions", () => {
     await new Promise<void>((resolve, reject) => {
       server.close((error) => error ? reject(error) : resolve());
     });
-    await Promise.all([postQueue.close(), schedulerQueue.close(), testSetup.teardown()]);
+    await Promise.all([postQueue.close(), testSetup.teardown()]);
   });
 
   function request(body: unknown, path = "/api/content/suggestions") {
@@ -62,7 +61,7 @@ describe("draft content suggestions", () => {
   async function state() {
     return Promise.all([
       Post.countDocuments(), PublishingExecution.countDocuments(),
-      postQueue.count(), schedulerQueue.count(),
+      postQueue.count(),
     ]);
   }
 

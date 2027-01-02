@@ -1,19 +1,27 @@
 import cors from "cors";
 import express from "express";
 
+import mongoose from "mongoose";
 import { connectDatabase } from "./config/database.js";
 import { appConfig } from "./config/env.js";
 import { log, logger } from "./config/logger.js";
 import credentialsRouter from "./routes/credentials.js";
 import { accountsRouter } from "./routes/accounts.js";
 import excelRouter from "./routes/excel.js";
+import { deskRouter } from "./routes/desk.js";
+import { eventsRouter } from "./routes/events.js";
 import postsRouter from "./routes/posts.js";
 import { contentRouter } from "./routes/content.js";
 import { configuredSuggestionProvider, ContentSuggestionService } from "./services/ContentSuggestionService.js";
+import { ChangeSource } from "./services/ChangeSource.js";
+import { report } from "./services/readiness.js";
+import { watchQueue } from "./services/queueLifecycle.js";
+import { WorkspaceEvents } from "./services/WorkspaceEvents.js";
 
 const app = express();
 const PORT = appConfig.server.port;
 logger.defaultMeta = { process: "api" };
+const workspaceEvents = new WorkspaceEvents();
 
 // Middleware
 app.set("query parser", "extended");
@@ -27,6 +35,8 @@ app.use((req, _res, next) => {
 });
 
 // Routes
+if (process.env.STUDIO_TRUSTED_OPERATOR === "true") app.use("/api/desk", deskRouter);
+app.use("/api/events", eventsRouter(workspaceEvents));
 app.use("/api/posts", postsRouter);
 app.use("/api/content", contentRouter(new ContentSuggestionService(configuredSuggestionProvider())));
 app.use("/api/excel", excelRouter);
@@ -38,10 +48,20 @@ app.get("/health", (req, res) => {
   res.json({ status: "ok", timestamp: new Date().toISOString() });
 });
 
+// REQ-WAKE-004
+app.get("/ready", (_req, res) => {
+  const { status, body } = report({
+    database: mongoose.connection.readyState === mongoose.ConnectionStates.connected, ...workspaceEvents.health,
+  });
+  res.status(status).json(body);
+});
+
 // Start server
 const startServer = async () => {
   try {
     await connectDatabase();
+    new ChangeSource(workspaceEvents).start();
+    watchQueue((available) => workspaceEvents.queueChanged(available));
     app.listen(PORT, (error?: Error) => {
       if (error) {
         log.error("API failed to listen", {

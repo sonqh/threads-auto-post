@@ -4,7 +4,6 @@ import {
 } from "../../src/config/database.js";
 import { createRedisConnection } from "../../src/config/redis.js";
 import { postQueue } from "../../src/queue/postQueue.js";
-import { schedulerQueue } from "../../src/queue/schedulerQueue.js";
 import { Post, PostStatus, PostType } from "../../src/models/Post.js";
 import { PublishingExecution } from "../../src/models/PublishingExecution.js";
 import { ThreadsCredential } from "../../src/models/ThreadsCredential.js";
@@ -37,9 +36,7 @@ export const testSetup = {
    */
   async clearQueues() {
     await postQueue.clean(0, 100000);
-    await schedulerQueue.clean(0, 100000);
     await postQueue.obliterate();
-    await schedulerQueue.obliterate();
   },
 
   /**

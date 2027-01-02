@@ -18,10 +18,10 @@ export const usePostList = (initialStatus?: PostStatusType) => {
       pageLimit?: number,
       accountId?: string,
       quiet = false,
-    ) => {
+    ): Promise<boolean> => {
       const request = ++latestRequest.current;
       if (!quiet) setLoading(true);
-      setError(null);
+      if (!quiet) setError(null);
       try {
         const finalLimit = pageLimit ?? limit;
         const result = await postsApi.getPosts({
@@ -30,12 +30,16 @@ export const usePostList = (initialStatus?: PostStatusType) => {
           skip: pageNum * finalLimit,
           accountId,
         });
-        if (request !== latestRequest.current) return;
+        if (request !== latestRequest.current) return true;
         setPosts(result.posts);
         setTotal(result.total);
         setPage(pageNum);
+        setError(null);
+        return true;
       } catch (err) {
-        if (request === latestRequest.current) setError(getApiErrorMessage(err, "Could not load posts."));
+        // A quiet refresh keeps the last posts on screen. The live indicator reports the failure.
+        if (request === latestRequest.current && !quiet) setError(getApiErrorMessage(err, "Could not load posts."));
+        return false;
       } finally {
         if (request === latestRequest.current) setLoading(false);
       }
@@ -175,6 +179,7 @@ export const usePostList = (initialStatus?: PostStatusType) => {
     error,
     total,
     page,
+    setPage,
     limit,
     setLimit,
     fetchPosts,

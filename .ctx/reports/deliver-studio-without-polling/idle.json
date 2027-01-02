@@ -1,0 +1,25 @@
+{
+  "finishedAt": "2026-12-22T16:25:50.489Z",
+  "commit": "d7a7459",
+  "machine": {
+    "cpu": "Apple M4 Pro",
+    "cores": 14,
+    "memoryGb": 48
+  },
+  "versions": {
+    "node": "v24.22.1",
+    "mongodb": "9.0.8"
+  },
+  "minutes": 15,
+  "pages": 3,
+  "browserRequests": 0,
+  "apiReads": 0,
+  "workerSweeps": 3,
+  "outage": {
+    "primaryMs": 5045,
+    "visibleMs": 325,
+    "quietMs": 60000,
+    "browserRequests": 0,
+    "apiReads": 0
+  }
+}

@@ -1,17 +1,31 @@
-import { UnrecoverableError, Worker } from "bullmq";
+import { UnrecoverableError, Worker, type Job } from "bullmq";
+import mongoose from "mongoose";
 import { connectDatabase, disconnectDatabase } from "./config/database.js";
+import { requireEventSource } from "./config/eventSource.js";
 import { log, logger } from "./config/logger.js";
 import { createRedisConnection, reportQueueError } from "./config/redis.js";
+import { publishingLimits } from "./queue/limits.js";
 import { CommentStatus, Post } from "./models/Post.js";
 import { PublishingExecution } from "./models/PublishingExecution.js";
-import { eventDrivenScheduler } from "./services/EventDrivenScheduler.js";
-import { schedulerService } from "./services/SchedulerService.js";
 import { publishingService } from "./services/PublishingService.js";
 import { commentPublishingService } from "./services/CommentPublishingService.js";
+import { shutdown, sleep } from "./services/shutdown.js";
+import { ChangeSource } from "./services/ChangeSource.js";
+import { watchQueue } from "./services/queueLifecycle.js";
+import { WorkCoordinator } from "./services/WorkCoordinator.js";
+import { generation, requireDeadlineConfig, requireSoleGeneration, retireLegacyWakes } from "./services/generation.js";
+import { serveReadiness } from "./services/readiness.js";
 
 logger.defaultMeta = { process: "worker" };
+requireDeadlineConfig();
 const connection = createRedisConnection();
-const useEventScheduler = process.env.USE_EVENT_DRIVEN_SCHEDULER === "true";
+// REQ-WAKE-001. The coordinator is the only scheduler.
+const coordinator = new WorkCoordinator();
+const changes = new ChangeSource(coordinator);
+const stopWatchingQueue = watchQueue((available, event) => coordinator.queueChanged(available, event));
+const readiness = serveReadiness(Number(process.env.WORKER_HEALTH_PORT) || 3003, () => ({
+  database: mongoose.connection.readyState === mongoose.ConnectionStates.connected, ...coordinator.health,
+}));
 
 interface PublishingJob {
   executionId?: string;
@@ -20,8 +34,22 @@ interface PublishingJob {
   accountId?: string;
 }
 
+// The jobs that run now. BullMQ also counts a job that waits for Redis to accept its result.
+const active = new Set<Promise<unknown>>();
+
 // REQ-PUB-001
-const worker = new Worker<PublishingJob>("post-publishing", async (job) => {
+const worker = new Worker<PublishingJob>("post-publishing", (job) => {
+  const run = publish(job);
+  active.add(run);
+  return run.finally(() => active.delete(run));
+}, {
+  connection,
+  name: generation,
+  autorun: false,
+  ...publishingLimits,
+});
+
+async function publish(job: Job<PublishingJob>) {
   const { postId, accountId, commentOnlyRetry } = job.data;
   let { executionId } = job.data;
   if (commentOnlyRetry) {
@@ -51,26 +79,8 @@ const worker = new Worker<PublishingJob>("post-publishing", async (job) => {
     throw new UnrecoverableError(result.error ?? "Publishing failed");
   }
   if (result?.state === "SUCCEEDED") await commentPublishingService.enqueueInitial(result);
-  if (result?.occurrenceAt && useEventScheduler) await eventDrivenScheduler.scheduleNextCheck();
   return { executionId, success: result?.state === "SUCCEEDED", platformPostId: result?.platformPostId };
-}, {
-  connection,
-  autorun: false,
-  concurrency: 5,
-  limiter: { max: 10, duration: 60_000 },
-  stalledInterval: 30_000,
-  maxStalledCount: 2,
-  lockDuration: 5 * 60_000,
-});
-
-const schedulerWorker = new Worker("scheduler-meta", async () => {
-  await eventDrivenScheduler.processDuePosts();
-}, {
-  connection,
-  autorun: false,
-  concurrency: 1,
-  limiter: { max: 10, duration: 1000 },
-});
+}
 
 worker.on("failed", (job, error) => {
   // PublishingService already records a persisted failure or review outcome.
@@ -85,56 +95,57 @@ worker.on("failed", (job, error) => {
   else log.error("Publishing job exhausted retries", fields);
 });
 worker.on("error", (error) => reportQueueError(worker.name, error));
-schedulerWorker.on("error", (error) => reportQueueError(schedulerWorker.name, error));
 
-let recoveryTimer: ReturnType<typeof setInterval> | undefined;
-let recovering = false;
 let shuttingDown = false;
 
-async function recover() {
-  if (recovering || shuttingDown) return;
-  recovering = true;
-  try {
-    await publishingService.recoverQueue();
-    await commentPublishingService.recover();
-    if (useEventScheduler) await eventDrivenScheduler.scheduleNextCheck();
-  } catch (error: unknown) {
-    log.error("Publishing recovery failed", error);
-  } finally {
-    recovering = false;
-  }
-}
+// PM2 kills the worker after 50 seconds.
+const stopLimitMs = 45_000;
+const closeLimitMs = 5000;
 
 async function stop() {
-  if (shuttingDown) return;
   shuttingDown = true;
-  clearInterval(recoveryTimer);
-  schedulerService.stop();
-  await Promise.allSettled([worker.close(), schedulerWorker.close()]);
+  readiness.close();
+  await stopWatchingQueue();
+  await changes.stop();
+  await coordinator.stop();
+  shutdown.abort();
+  await worker.close();
   await disconnectDatabase();
   await connection.quit();
 }
 
+// REQ-WAKE-002. Closing a connection can wait forever for a dependency that is gone.
+// An active send still gets time to save its result. The next worker recovers everything else from MongoDB.
+async function abandon() {
+  do {
+    await Promise.allSettled(active);
+    await sleep(closeLimitMs);
+  } while (active.size);
+}
+
+// REQ-WAKE-004. Nothing is scheduled or sent before every check passes.
 async function start() {
   await connectDatabase();
+  await requireEventSource(mongoose.connection.db!);
+  await requireSoleGeneration();
+  if (shuttingDown) return;
+  changes.start();
   void worker.run().catch((error: unknown) => log.error("Publishing worker stopped", error));
-  if (useEventScheduler) {
-    await eventDrivenScheduler.initialize();
-    void schedulerWorker.run().catch((error: unknown) => log.error("Scheduler worker stopped", error));
-  } else {
-    schedulerService.start();
-  }
-  void recover();
-  recoveryTimer = setInterval(() => void recover(), 60_000);
+  log.info("Worker started", { generation });
+  await retireLegacyWakes();
 }
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
-    void stop().then(() => process.exit(0), () => process.exit(1));
+    if (shuttingDown) return;
+    void Promise.race([stop().then(() => true), abandon(), sleep(stopLimitMs)]).then((closed) => {
+      if (!closed) log.warn("Worker stopped before its connections closed", { activeJobs: active.size });
+      process.exit(closed ? 0 : 1);
+    }, () => process.exit(1));
   });
 }
 
 void start().catch((error: unknown) => {
-  log.error("Failed to start publishing worker", error);
+  log.error("Worker not ready", { error: error instanceof Error ? error.message : "Unknown error" });
   process.exit(1);
 });

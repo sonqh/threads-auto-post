@@ -1,1112 +1,237 @@
-# Technical Architecture & Implementation Guide
+# Architecture
 
-**Complete reference for developers working with the Threads Auto-Post system.**
+This guide is for developers who change or operate Threads Auto-Post. It explains how the parts work together and where to look when something fails. For installation and daily use, read the [README](./README.md).
 
----
-
-## Table of Contents
-
-1. [System Overview](#system-overview)
-2. [Architecture & Design](#architecture--design)
-3. [Event-Driven Scheduling](#event-driven-scheduling)
-4. [Key Components](#key-components)
-5. [Setup & Configuration](#setup--configuration)
-6. [Development & Testing](#development--testing)
-7. [Deployment](#deployment)
-8. [Troubleshooting](#troubleshooting)
-9. [Refactoring Roadmap](#refactoring-roadmap)
-
----
-
-## System Overview
-
-### What is Threads Auto-Post?
-
-A production-grade, event-driven post scheduling system for Meta Threads featuring:
-
-- **Zero-polling scheduler** - Event-driven BullMQ jobs reduce database queries by 95%
-- **Multi-account support** - OAuth 2.0 credential management
-- **Excel bulk import** - Batch post creation with duplicate detection
-- **Recurring schedules** - ONCE, WEEKLY, MONTHLY, DATE_RANGE patterns
-- **Production-ready** - Idempotency, retries, graceful shutdown, job monitoring
-
-### Technology Stack
-
-| Layer          | Technology                          |
-| -------------- | ----------------------------------- |
-| Frontend       | React 19, TypeScript, Vite, Shadcn UI, Tailwind CSS |
-| Backend        | Node.js 20+, Express, TypeScript    |
-| Database       | MongoDB (Mongoose ODM)              |
-| Job Queue      | Redis + BullMQ                      |
-| Infrastructure | Docker, Docker Compose, PM2         |
-| Monorepo       | Turbo                               |
-
-### Architecture Diagram
-
-```mermaid
-architecture-beta
-    group frontend(cloud)[Frontend]
-        service ui(server)[React UI]
-
-    group backend(cloud)[Backend]
-        service api(server)[API Server]
-        service services(server)[Business Logic]
-        service worker(server)[Worker]
-
-    group infra(cloud)[Infrastructure]
-        service mongo(database)[MongoDB]
-        service redis(database)[Redis Queue]
-
-    service threads(internet)[Threads API]
-
-    ui:R -- L:api
-    api:R -- L:services
-    api:B -- T:redis
-    services:B -- T:mongo
-    services:B -- T:redis
-    worker:L -- R:services
-    redis:R -- L:worker
-    worker:B -- T:threads
-```
-
-**Process Separation**:
-- **API Server** (`index.ts` on port 3001) - HTTP endpoints, does NOT publish posts
-- **Worker Process** (`worker.ts`) - Consumes jobs, publishes to Threads API, separate process
-
----
-
-## Architecture & Design
-
-### Post Publishing Flow
-
-```mermaid
-sequenceDiagram
-    participant User
-    participant API as API Server
-    participant DB as MongoDB
-    participant Sched as EventDrivenScheduler
-    participant Redis
-    participant BullMQ as BullMQ Queue
-    participant Worker
-    participant Threads as Threads API
-
-    User->>API: POST /posts/schedule
-    API->>DB: Save post (status=SCHEDULED)
-    DB-->>API: Post saved
-    API->>Sched: onPostScheduled(postId, scheduledAt)
-
-    Sched->>Redis: GET nextExecutionAt
-    Redis-->>Sched: null or timestamp
-
-    alt Earlier post?
-        Sched->>BullMQ: Remove old job
-        Sched->>BullMQ: Add new delayed job<br/>(delay: until scheduledAt)
-    else Later post?
-        Sched-->>API: Keep current job
-    end
-
-    Sched->>Redis: SET nextExecutionAt = scheduledAt
-    Sched->>Redis: SET activeJobId = job-123
-
-    par Waiting for scheduled time
-        BullMQ-->>BullMQ: Count down delay...
-    end
-
-    Note over BullMQ: scheduledAt arrives
-    BullMQ->>Worker: Execute delayed job
-    Worker->>Sched: processDuePosts()
-
-    Sched->>DB: Find posts due (scheduledAt <= now+5s)
-    DB-->>Sched: [post1, post2, ...]
-
-    loop For each due post
-        Sched->>BullMQ: Add to post-publishing queue
-        Sched->>DB: Update status=PUBLISHING
-    end
-
-    Sched->>DB: Find next earliest post
-    DB-->>Sched: nextPost (or null)
-
-    alt Posts exist?
-        Sched->>BullMQ: Create new delayed job
-        Sched->>Redis: Update nextExecutionAt
-    else No posts?
-        Sched->>Redis: Clear state
-    end
-
-    par Parallel publishing
-        Worker->>Threads: Upload media
-        Worker->>Threads: Publish post
-        Worker->>DB: Update status=PUBLISHED
-    end
-```
-
-### Job Queue States
-
-```mermaid
-graph TD
-    Draft["📝 DRAFT<br/>User editing"] -->|Schedule| Scheduled["⏰ SCHEDULED<br/>In database"]
-    Scheduled -->|Due time| Publishing["🔄 PUBLISHING<br/>Job in queue"]
-    Publishing -->|Success| Published["✅ PUBLISHED<br/>On Threads"]
-    Publishing -->|Failure| Failed["❌ FAILED<br/>Ready for retry"]
-    Failed -->|Retry| Publishing
-    Draft -->|Delete| Deleted["🗑️ DELETED"]
-    Scheduled -->|Delete| Deleted
-```
-
----
-
-## Event-Driven Scheduling
-
-### Polling vs Event-Driven Comparison
+## Overview
 
 ```mermaid
 flowchart LR
-    subgraph polling["❌ Polling Approach (Legacy)"]
-        direction TB
-        p1["Every 60 seconds:"]
-        p2["Query database"]
-        p3["Check for due posts"]
-        p4["Wait 60s"]
-        p1 --> p2 --> p3 --> p4 -.-> p1
-        stats1["📊 1,440 queries/day<br/>0-60s delay<br/>High CPU overhead"]
-    end
-
-    subgraph eventdriven["✅ Event-Driven (Zero-Polling)"]
-        direction TB
-        e1["User schedules post"]
-        e2["Create BullMQ<br/>delayed job"]
-        e3["Execute EXACTLY<br/>when needed"]
-        e4["Redis persists state"]
-        e1 --> e2 --> e3
-        e2 -.-> e4
-        stats2["📊 10-50 queries/day<br/>0-5s delay<br/>Minimal overhead"]
-    end
-
-    polling --> eventdriven
-
-    style polling fill:#ffeeee,stroke:#cc0000,stroke-width:2px
-    style eventdriven fill:#eeffee,stroke:#00cc00,stroke-width:2px
-    style stats1 fill:#fff0f0,stroke:#cc6666
-    style stats2 fill:#f0fff0,stroke:#66cc66
+    ui["React UI"] -->|"HTTP /api"| api["API<br/>index.ts"]
+    api -->|"events (SSE)"| ui
+    api -->|"read and write"| mongo[("MongoDB<br/>replica set")]
+    mongo -->|"change stream"| api
+    mongo -->|"change stream"| worker["Worker<br/>worker.ts"]
+    api -->|"add jobs"| redis[("Redis<br/>BullMQ")]
+    worker <-->|"add and run jobs"| redis
+    worker -->|"read and write"| mongo
+    worker -->|"publish"| threads["Threads API"]
 ```
 
-### How Event-Driven Works
+| Part | Responsibility |
+| --- | --- |
+| UI | React 19 and Vite. The classic screens are at `/`. Studio is at `/studio-v2`. |
+| API | Serves the HTTP routes and the event stream. It accepts work but never publishes. |
+| Worker | Finds due work, publishes posts and comments, and recovers interrupted work. |
+| MongoDB | Holds all durable state: posts, accounts, deadlines, and delivery results. |
+| Redis | Holds the BullMQ job queue. The worker can rebuild lost jobs from MongoDB. |
+
+The API and the worker are separate processes. They share code but no memory. They learn about each other's changes from MongoDB and Redis.
+
+Three rules explain most of the design:
+
+1. **MongoDB is the source of truth.** A queue job is only a request to look at a stored record.
+2. **Changes start the work.** The UI and the API do not poll. The worker has one repeating read, a sweep every five minutes.
+3. **An uncertain send is never repeated.** A person checks it on Threads.
+
+## Data model
+
+**Post** ([Post.ts](./apps/backend/src/models/Post.ts)) holds the content, the account, the schedule, and the status that the UI shows. `revision` lets the server refuse an edit that is based on old data.
+
+**PublishingExecution** ([PublishingExecution.ts](./apps/backend/src/models/PublishingExecution.ts)) holds one accepted request to publish one post. It keeps a copy of the content, so a later edit cannot change what the worker sends. It also records the Threads container, the start of the send, and the result. The comment has its own state in the same record.
+
+**ThreadsCredential** ([ThreadsCredential.ts](./apps/backend/src/models/ThreadsCredential.ts)) holds the accounts and their tokens. The tokens are not encrypted.
+
+Post status:
 
 ```mermaid
-graph TD
-    A["User Schedules Post<br/>(scheduledAt: 14:30)"] -->|Event| B["PostService.schedulePost()"]
-    B --> C["Save to MongoDB<br/>status=SCHEDULED"]
-    C -->|Event| D["eventDrivenScheduler<br/>.onPostScheduled()"]
-    D --> E["Check Redis<br/>nextExecutionAt"]
-    E -->|Earlier?| F["Remove old job<br/>Create new BullMQ job<br/>delay = until 14:30"]
-    E -->|Later| G["Keep current job"]
-    F --> H["Save to Redis<br/>nextExecutionAt=14:30<br/>activeJobId=job-123"]
-
-    I["14:30 Arrives<br/>BullMQ executes job"] --> J["schedulerWorker<br/>calls processDuePosts()"]
-    J --> K["Query MongoDB<br/>scheduledAt <= now+5s"]
-    K --> L["For each post:<br/>Add to postQueue<br/>Update status=PUBLISHING"]
-    L --> M["Find next earliest post"]
-    M --> N["Create new delayed job<br/>Schedule next check"]
-
-    style A fill:#e1f5ff
-    style I fill:#fff3e0
-    style J fill:#f3e5f5
-    style L fill:#c8e6c9
+stateDiagram-v2
+    DRAFT --> SCHEDULED: schedule
+    SCHEDULED --> DRAFT: cancel
+    DRAFT --> PUBLISHING: publish now
+    SCHEDULED --> PUBLISHING: due
+    PUBLISHING --> PUBLISHED: confirmed
+    PUBLISHING --> SCHEDULED: confirmed, and the schedule has a next date
+    PUBLISHING --> FAILED: failed or uncertain
+    FAILED --> PUBLISHING: retry
 ```
 
-### Key Concepts
-
-#### 1. Batch Window (5 seconds)
-
-Posts due within 5 seconds are processed together:
-
-```mermaid
-flowchart TB
-    subgraph timeline["Timeline: Batch Window Processing"]
-        direction LR
-        t0["🕐 Current Time<br/>14:30:00"]
-        win["⏳ Batch Window<br/>14:30:00 → 14:30:05<br/>5 second duration"]
+An uncertain result has the status `FAILED` with `publishingNeedsReview`. The app refuses to retry it.
 
-        subgraph posts["Posts to Process"]
-            p1["Post 1<br/>14:30:00<br/>(0ms overdue)"]
-            p2["Post 2<br/>14:30:03<br/>(3s overdue)"]
-            p3["Post 3<br/>14:30:04.999<br/>(4.999s overdue)"]
-            p4["Post 4<br/>14:30:05.001<br/>❌ NOT included"]
-        end
+Execution state: `QUEUED`, `RUNNING`, then `SUCCEEDED`, `FAILED`, `REVIEW`, or `CANCELLED`.
 
-        t0 --> win --> posts
-    end
+## From schedule to Threads
 
-    posts --> result["✅ All 3 posts processed<br/>together in 1 batch"]
+1. The API stores the post with the status `SCHEDULED` and a `scheduledAt` date. It creates no delayed job.
+2. The change stream tells the worker that a post changed. The worker reads the earliest deadline and sets one timer for it.
+3. When the timer ends, the worker creates a `PublishingExecution` for each due post and adds a job to the `post-publishing` queue.
+4. A job handler claims the execution with a conditional write. Only one handler can hold the claim. The claim ends after 15 minutes if the process stops.
+5. The handler creates a Threads container and waits until Threads has prepared the media.
+6. The handler stores `sendStartedAt`, then sends the publish request once.
+7. The handler stores the result and copies it to the post. For a recurring schedule, it also stores the next date.
+8. If the post has a comment, a separate job publishes it as a reply.
 
-    style timeline fill:#e3f2fd,stroke:#1976d2,stroke-width:2px
-    style posts fill:#c8e6c9,stroke:#388e3c,stroke-width:2px
-    style p4 fill:#ffcdd2,stroke:#d32f2f,stroke-width:2px
-    style result fill:#fff9c4,stroke:#fbc02d,stroke-width:2px
-```
+"Publish now" starts at step 3 and runs in the API. The worker continues from step 4.
 
-**Configuration**: `SCHEDULER_BATCH_WINDOW_MS=5000` (default 5 seconds)
+### If the result is uncertain
 
-#### 2. Redis State Persistence
+Threads can publish a post while its answer is lost. After `sendStartedAt` is stored, the worker never sends the same container again. It asks Threads for the state of the container and then stores one of these results:
 
-```mermaid
-flowchart TD
-    subgraph redis["Redis State Persistence<br/>(Survives Server Restarts)"]
-        direction LR
-        k1["🔑 scheduler:nextExecutionAt<br/>1735312200000<br/>(Timestamp of next check)"]
-        k2["🔑 scheduler:activeJobId<br/>scheduler-check-1735312200000<br/>(Current delayed job)"]
-        k3["🔑 scheduler:lastCheck<br/>1735312150000<br/>(Previous check time)"]
-    end
+- `FAILED` when Threads reports that the container expired or has an error. You can retry it.
+- `REVIEW` in all other cases. The status answer of Threads has no post ID, so the worker cannot confirm the post by itself. Check the account on Threads.
 
-    startup["🚀 Server Restart"]
+This protects against repeated posts. It does not guarantee exactly one delivery, because Threads offers no way to make a publish request safe to repeat.
 
-    startup --> redis
-    redis --> init["Initialize():<br/>Load Redis keys"]
-    init --> restore["Restore scheduler state<br/>Recreate delayed job if missing"]
-    restore --> resume["Resume scheduling<br/>No posts lost"]
+[IdempotencyService.ts](./apps/backend/src/services/IdempotencyService.ts) is not part of this path. Do not rely on its locks or its duplicate check.
 
-    style redis fill:#fff3e0,stroke:#f57c00,stroke-width:2px
-    style restore fill:#c8e6c9,stroke:#388e3c,stroke-width:2px
-    style resume fill:#e1f5fe,stroke:#0288d1,stroke-width:2px
-```
+### Comments
 
-**Recovery**: On startup, `initialize()` loads state from Redis and recreates jobs if missing.
+A comment failure never changes a published post. The worker splits a long comment into parts and waits 30 seconds between them. A retry continues with the first part that Threads did not confirm. `COMMENT_MAX_RETRIES` limits the retries. An uncertain part goes to review, like a post.
 
-#### 3. Idempotent Job Creation
+### Limits
 
-```typescript
-// Same scheduledAt = Same job ID = No duplicates
-const jobId = `scheduler-check-${checkTimestamp}`;
+[limits.ts](./apps/backend/src/queue/limits.ts) sets five jobs at a time and ten jobs per minute. A post job has three attempts with exponential backoff. Check the current Threads quota before you raise these values.
 
-// BullMQ automatically deduplicates by jobId
-await schedulerQueue.add("check-due-posts", data, { jobId });
-```
+## Scheduling and recovery
 
-### Scheduler State Machine
+[WorkCoordinator.ts](./apps/backend/src/services/WorkCoordinator.ts) is the only scheduler. It runs in the worker and looks for these kinds of due work:
 
-```mermaid
-graph TD
-    Init["🚀 Initialize<br/>Restore from Redis"] --> CheckState{"Job exists<br/>in BullMQ?"}
-    CheckState -->|Yes & Delayed| Active["✅ Active<br/>Waiting..."]
-    CheckState -->|No/Wrong| Restore["🔄 Restore<br/>Query earliest post"]
-    Restore --> CreateJob["📋 Create new job<br/>Schedule for that time"]
-    CreateJob --> Active
+| Work | Deadline |
+| --- | --- |
+| Scheduled post | `scheduledAt` |
+| Accepted request without a queue job | 2 seconds after the last write |
+| Interrupted publish or comment | End of the claim |
+| Result that is not yet copied to the post | 5 seconds |
+| Comment retry | `commentRetryAt` |
 
-    Active --> Due{"Time arrived?"}
-    Due -->|Yes| Process["⚙️ processDuePosts()<br/>Query & queue posts"]
-    Due -->|No| Active
+It reads MongoDB only when one of these events occurs:
 
-    Process --> FindNext["🔍 Find next post"]
-    FindNext --> HasNext{"Posts<br/>exist?"}
-    HasNext -->|Yes| CreateNext["📋 Create next job"]
-    CreateNext --> Active
-    HasNext -->|No| Clear["🧹 Clear state"]
-    Clear --> Idle["⏸️ Idle<br/>No scheduled posts"]
+- A post or an execution changed.
+- The timer for the earliest deadline ended.
+- The change stream opened again.
+- Redis returned, or it lost or stalled a job.
+- Five minutes passed. This sweep repairs a loss that no signal reported.
 
-    Idle --> NewPost["📌 New post scheduled"]
-    NewPost --> Active
-```
+The worker reads 50 rows of each kind at a time and in turn, so a long list of one kind cannot block the others. A row that fails gets five more attempts within about a minute. Then it waits for the next event or sweep.
 
-### Performance Comparison
+After a restart, the worker reads the stored state and continues. Overdue posts publish immediately, within the job limits.
 
-| Metric               | Polling  | Event-Driven |
-| -------------------- | -------- | ------------ |
-| DB Queries/hour      | 60       | 1-10         |
-| Scheduling Latency   | 0-60s    | 0-5s         |
-| CPU Usage            | Constant | 0% when idle |
-| Memory               | Low      | Lower        |
-| Scales to 10k+ posts | ❌ No    | ✅ Yes       |
+### Recurring schedules and time zones
 
-### Migration from Polling to Event-Driven
+[scheduleOccurrences.ts](./apps/backend/src/services/scheduleOccurrences.ts) calculates the next date for `WEEKLY`, `MONTHLY`, and `DATE_RANGE`. It uses the time zone in the schedule. When the schedule has none, it uses the time zone of the server (`TZ`). Stored dates are UTC. Dates that passed while the worker was away do not each get a post. The overdue post publishes once, and the next date is in the future.
 
-**Phase 1: Enable (can run both)**
-```bash
-USE_EVENT_DRIVEN_SCHEDULER=true
-```
+## Live updates
 
-**Phase 2: Monitor** - Check logs for discrepancies
+1. [ChangeSource.ts](./apps/backend/src/services/ChangeSource.ts) opens one MongoDB change stream for each process. MongoDB removes content and tokens before the change leaves the database.
+2. [WorkspaceEvents.ts](./apps/backend/src/services/WorkspaceEvents.ts) groups changes for 150 to 500 ms and sends them to the browser at `GET /api/events`. An event says which kind of data changed. It never contains the data.
+3. [WorkspaceStream.ts](./apps/frontend/src/live/WorkspaceStream.ts) reads the affected data again through the normal API. A hidden tab waits until you return to it.
 
-**Phase 3: Full switch** - Remove `SchedulerService.start()` call
+A deleted post or a post that moves to another account makes every open page read all its data once.
 
-**Rollback**: Set `USE_EVENT_DRIVEN_SCHEDULER=false` to revert instantly
+When the stream ends, the page keeps its data and shows that it can be old. It connects again after a delay that grows to 30 seconds. After each connection it reads the visible data once. It does not poll while it waits.
 
----
+The nginx configuration of the frontend turns off buffering for `/api/events`. A different proxy must do the same.
 
-## Key Components
+## Studio
 
-### PostService
+Studio uses its own API at `/api/desk`. The API provides it only when `STUDIO_TRUSTED_OPERATOR=true`. Studio has no login. It shows only accounts that belong to the configured operator (`ADMIN_USER_ID`, default `admin`).
 
-**File**: `apps/backend/src/services/PostService.ts`
+Each action sends the `revision` that the user saw. The server answers with a conflict if the post changed after that, and Studio keeps the text that the user typed. Database writes run in a transaction, and queue jobs start only after it commits.
 
-**Responsibilities**:
-- CRUD operations on posts
-- Post validation
-- Schedule management
-- Emit scheduler events
+## API
 
-**Key Methods**:
+| Path | Purpose |
+| --- | --- |
+| `/api/posts` | Create, edit, schedule, cancel, publish, retry, bulk actions |
+| `/api/posts/monitoring/*` | Queue health, statistics, and recent jobs |
+| `/api/excel` | Duplicate check, import, and bulk deletion |
+| `/api/credentials` | Accounts and tokens |
+| `/api/content/suggestions` | Optional draft suggestions. Needs the `CONTENT_LLM_*` keys. |
+| `/api/desk` | Studio |
+| `/api/events` | Event stream |
+| `/health` | The API process runs |
+| `/ready` | The API can do its work |
 
-```typescript
-async createPost(data): Promise<IPost>
-async updatePost(id, data): Promise<IPost>
-async deletePost(id): Promise<void>
-async schedulePost(postId, config): Promise<IPost>
-async getPosts(filters): Promise<{ posts, total }>
-```
+`/api/accounts` answers `401` to every request, because the app has no login. The UI uses `/api/credentials`.
 
-**Event Emissions**:
+The [routes directory](./apps/backend/src/routes/) has the full list of endpoints.
 
-```typescript
-// When post is scheduled
-await eventDrivenScheduler.onPostScheduled(postId, scheduledAt);
+## Operations
 
-// When post is deleted
-await eventDrivenScheduler.onPostCancelled(postId);
-```
+### Startup
 
-### EventDrivenScheduler
+The worker checks its environment before it schedules or sends anything. It stops with an explanation in these cases:
 
-**File**: `apps/backend/src/services/EventDrivenScheduler.ts`
+- MongoDB is not a replica set or has no writable primary.
+- A worker from an older release is still connected to the queue.
+- `USE_EVENT_DRIVEN_SCHEDULER` is set to a value other than `true`. The polling scheduler no longer exists.
 
-**Responsibilities**:
-- Zero-poll scheduling
-- Redis state management
-- Event handling
-- Job processing
+In Docker, PM2 starts the process again and waits longer after each failure.
 
-**Key Methods**:
+### Health
 
-```typescript
-async initialize(): Promise<void>
-async onPostScheduled(postId, scheduledAt): Promise<void>
-async onPostCancelled(postId): Promise<void>
-async processDuePosts(): Promise<void>
-async scheduleNextCheck(): Promise<void>
-```
+`/health` says that the process runs. `/ready` returns `200` when MongoDB is connected and the change stream is open, and `503` with a suggested action when they are not. `queue` in the answer shows the state of Redis. A Redis failure does not change the status code, because the app can still show and store posts.
 
-**Processing Pipeline**:
+The API answers on its own port. The worker answers on `127.0.0.1:3003`. The Docker health check uses both.
 
-```
-processDuePosts()
-  ├─ Query due posts (scheduledAt <= now + BATCH_WINDOW_MS)
-  ├─ For each post:
-  │   ├─ Check if one-time or recurring
-  │   ├─ Generate job ID (idempotent)
-  │   ├─ Add to postQueue
-  │   └─ Update status → PUBLISHING
-  ├─ Find next earliest post
-  └─ Schedule new delayed job
-```
+### Shutdown
 
-### BullMQ Queues
+On `SIGTERM` the worker takes no new work and lets an active send finish. Work that it did not send goes back to the queue for the next worker. If MongoDB or Redis is gone, the worker waits for active jobs, then five more seconds, and exits with code 1. It never needs more than 45 seconds. PM2 stops it by force after 50 seconds, and Docker after 60.
 
-**Two Separate Queues**:
+### What happens during a failure
 
-#### 1. `post-publishing` Queue
-
-- **Purpose**: Publish posts to Threads API
-- **Jobs**: `publish-post` with `{ postId, accountId?, commentOnlyRetry? }`
-- **Concurrency**: 5 (configurable via `WORKER_CONCURRENCY`)
-- **Retries**: 3 with exponential backoff
-- **Worker**: `worker.ts` processor
-- **Rate Limit**: 10 requests/minute
-
-#### 2. `scheduler-meta` Queue
-
-- **Purpose**: Scheduler meta-jobs
-- **Jobs**: `check-due-posts` with `{ checkTime }`
-- **Concurrency**: 1 (only one check at a time)
-- **Retries**: 3
-- **Worker**: `worker.ts` scheduler worker
-
-### ThreadsAdapter
-
-**File**: `apps/backend/src/adapters/ThreadsAdapter.ts`
-
-**Responsibilities**:
-- Threads API integration
-- Media upload & validation
-- Post publishing
-- Comment posting
-
-**Methods**:
-
-```typescript
-async publishPost(post): Promise<{ success, platformPostId, commentResult }>
-async publishComment(threadsPostId, comment): Promise<{ success, commentId }>
-async createTextContainer(content): Promise<{ containerId }>
-async createImageContainer(url, content): Promise<{ containerId }>
-async createCarouselContainer(urls, content): Promise<{ containerId }>
-async createVideoContainer(url, content): Promise<{ containerId }>
-async publishContainer(containerId): Promise<{ postId }>
-```
-
-### MonitoringService
-
-**File**: `apps/backend/src/services/MonitoringService.ts`
-
-**Responsibilities**:
-- Queue health monitoring
-- Job statistics
-- Scheduled post visibility
-
-**Key Methods**:
-
-```typescript
-async getQueueHealth(): Promise<HealthData>
-async getQueueStats(): Promise<StatsData>
-async getRecentJobs(limit): Promise<RecentJobsData>
-async getScheduledPosts(): Promise<JobRecord[]>
-```
-
-### IdempotencyService
-
-**File**: `apps/backend/src/services/IdempotencyService.ts`
-
-**Responsibilities**:
-- Duplicate detection (content hash within 24h window)
-- Execution lock management (5-minute timeout)
-- Comment retry logic
-
-**Key Methods**:
-
-```typescript
-async checkForDuplicate(content, images, video, postId): Promise<{ isDuplicate, message }>
-async acquireExecutionLock(postId, workerId): Promise<{ acquired, reason }>
-async releaseExecutionLock(postId): Promise<void>
-async canPublish(postId): Promise<{ canPublish, reason }>
-```
-
----
-
-## Setup & Configuration
-
-### Prerequisites
-
-- **Docker Desktop** (includes Docker & Docker Compose) OR **Node.js 20+**
-- **Git**
-- **Meta Threads API credentials** from [Meta Developers](https://developers.facebook.com/)
-
-### System Requirements
-
-**Ports Required**:
-- **80** or **3000** (Frontend)
-- **3001** (Backend API)
-- **27017** (MongoDB)
-- **6379** (Redis)
-
-**Verify Installation**:
-```bash
-docker --version          # Docker 24.0+
-docker-compose --version  # Docker Compose 2.0+
-# OR
-node --version           # Node 20+
-npm --version            # npm 9+
-```
-
-### Environment Configuration
-
-#### Backend Environment (`apps/backend/.env`)
-
-```bash
-# Server
-PORT=3001
-NODE_ENV=development
-CORS_ORIGIN=http://localhost:5173
-
-# Database
-MONGODB_URI=mongodb://localhost:27017/threads-post-scheduler
-
-# Redis
-REDIS_HOST=localhost
-REDIS_PORT=6379
-REDIS_PASSWORD=
-
-# Timezone (⚠️ DO NOT CHANGE without updating all date handling)
-TZ=Asia/Ho_Chi_Minh
-
-# Scheduling
-USE_EVENT_DRIVEN_SCHEDULER=true
-SCHEDULER_BATCH_WINDOW_MS=5000
-
-# Rate Limiting
-WORKER_CONCURRENCY=5
-JOB_TIMEOUT=300000
-
-# Threads OAuth
-THREADS_CLIENT_ID=your_meta_app_id
-THREADS_CLIENT_SECRET=your_meta_app_secret
-THREADS_REDIRECT_URI=http://localhost:3001/api/credentials/callback
-
-# Optional: Default credentials (if not using multi-account OAuth)
-THREADS_USER_ID=your_threads_user_id
-THREADS_ACCESS_TOKEN=your_access_token
-THREADS_REFRESH_TOKEN=your_refresh_token
-```
-
-#### Frontend Environment (`apps/frontend/.env`)
-
-```bash
-VITE_API_URL=http://localhost:3001
-```
-
-### Threads OAuth Setup
-
-1. **Create Meta App** at [Meta Developers](https://developers.facebook.com/)
-2. **Configure App**:
-   - Add product: "Threads API"
-   - Permissions: `threads_basic`, `threads_content_publish`
-   - Redirect URI: `http://localhost:3001/api/credentials/callback`
-3. **Get Credentials**:
-   - Copy **App ID** → `THREADS_CLIENT_ID`
-   - Copy **App Secret** → `THREADS_CLIENT_SECRET`
-4. **Link Account** in app UI:
-   - Navigate to Settings → Accounts
-   - Click "Link Threads Account"
-   - Complete OAuth flow
-
-### Installation
-
-#### Option 1: Docker (Recommended)
-
-```bash
-# Clone repository
-git clone <your-repo-url>
-cd threads-auto-post
-
-# Start all services
-docker-compose up --build
-
-# Access
-# Frontend: http://localhost:3000
-# Backend:  http://localhost:3001/health
-```
-
-#### Option 2: Local Development
-
-```bash
-# Install dependencies
-npm install
-
-# Start MongoDB & Redis
-docker-compose up mongodb redis -d
-
-# Terminal 1: Start API server
-npm run dev:backend
-
-# Terminal 2: Start worker process
-npm run dev:worker
-
-# Terminal 3: Start frontend
-npm run dev:frontend
-
-# Access
-# Frontend: http://localhost:5173
-# Backend:  http://localhost:3001/health
-```
-
-### Project Structure
-
-```
-threads-auto-post/
-├── apps/
-│   ├── backend/                    # Node.js + Express API & Worker
-│   │   ├── src/
-│   │   │   ├── adapters/           # Platform adapters (Threads)
-│   │   │   ├── config/             # Database, Redis, logging
-│   │   │   ├── models/             # MongoDB schemas
-│   │   │   ├── queue/              # BullMQ setup
-│   │   │   ├── routes/             # API endpoints
-│   │   │   ├── services/           # Business logic
-│   │   │   ├── index.ts            # API server
-│   │   │   └── worker.ts           # Worker process
-│   │   ├── tests/                  # Integration tests
-│   │   └── scripts/                # Utility scripts
-│   │
-│   └── frontend/                   # React + Vite frontend
-│       ├── src/
-│       │   ├── components/         # UI components
-│       │   ├── hooks/              # Custom React hooks
-│       │   ├── lib/                # API client
-│       │   ├── context/            # React context providers
-│       │   ├── App.tsx
-│       │   └── main.tsx
-│       └── package.json
-│
-├── docker-compose.yml              # Docker orchestration
-├── ARCHITECTURE.md                 # This file
-├── BUSINESS_FEATURES.md            # Feature documentation
-├── README.md                       # User guide
-└── package.json                    # Monorepo root
-```
-
----
-
-## Development & Testing
-
-### Development Workflow
-
-```bash
-# Start backend in watch mode
-npm run dev:backend
-
-# Start worker in watch mode
-npm run dev:worker
-
-# Start frontend in watch mode
-npm run dev:frontend
-
-# View logs
-docker-compose logs -f backend
-docker-compose logs -f mongodb
-docker-compose logs -f redis
-```
-
-### Testing
-
-#### Integration Tests
-
-```bash
-# Install test dependencies
-npm install --save-dev vitest @vitest/ui
-
-# Run all tests
-npm run test
-
-# Run integration tests only
-npm run test:integration
-
-# Watch mode
-npm run test:watch
-
-# With UI
-npm run test:ui
-```
-
-**Test Files**:
-- `tests/integration/setup.ts` - Test utilities
-- `tests/integration/PostService.test.ts` - Post CRUD & scheduling
-- `tests/integration/EventDrivenScheduler.test.ts` - Scheduler logic
-
-**Coverage**:
-- ✅ Post creation, update, delete
-- ✅ Scheduling with all patterns
-- ✅ Scheduler initialization & restart
-- ✅ Event-driven reschedule logic
-- ✅ Batch processing
-- ✅ Idempotency
-
-#### Manual Testing
-
-```bash
-# 1. Create a post
-curl -X POST http://localhost:3001/api/posts \
-  -H "Content-Type: application/json" \
-  -d '{"content": "Test post", "postType": "TEXT"}'
-
-# 2. Schedule it
-curl -X POST http://localhost:3001/api/posts/{postId}/schedule \
-  -H "Content-Type: application/json" \
-  -d '{
-    "scheduledAt": "2025-12-27T14:30:00Z",
-    "pattern": "ONCE"
-  }'
-
-# 3. Check scheduler state
-redis-cli GET scheduler:nextExecutionAt
-redis-cli GET scheduler:activeJobId
-
-# 4. Monitor
-curl http://localhost:3001/api/monitoring/queue
-
-# 5. View logs
-npm run worker
-# Should show: "⏰ Next check scheduled in 3600s at..."
-```
-
----
-
-## Deployment
-
-### Docker Production Build
-
-```bash
-# Build images
-docker-compose -f docker-compose.prod.yml build
-
-# Start services
-docker-compose -f docker-compose.prod.yml up -d
-
-# View logs
-docker-compose -f docker-compose.prod.yml logs -f
-```
-
-### PM2 Process Manager
-
-```bash
-# Install PM2
-npm install -g pm2
-
-# Start with ecosystem file
-pm2 start ecosystem.config.cjs
-
-# Monitor
-pm2 monit
-
-# Logs
-pm2 logs
-
-# Restart
-pm2 restart all
-```
-
-### Environment Variables for Production
-
-```bash
-# .env.production
-NODE_ENV=production
-CORS_ORIGIN=https://your-domain.com
-MONGODB_URI=mongodb://production-host:27017/threads-post-scheduler
-REDIS_HOST=production-redis-host
-THREADS_REDIRECT_URI=https://your-domain.com/api/credentials/callback
-```
-
----
+| Failure | Effect | Recovery |
+| --- | --- | --- |
+| Redis is away | New requests stay in MongoDB. Nothing publishes. | The worker adds the missing jobs when Redis returns. |
+| MongoDB is away | Nothing publishes and pages show old data. | Both processes open the change stream again and read the stored state. |
+| Worker stops before a send | The post waits. | The next worker continues with the same container. After a crash this can take 15 minutes, until the claim ends. |
+| Worker stops during a send | The result is unknown. | When the claim ends, a worker checks the container. The post usually needs a review. |
+| Threads refuses the post | The post is `FAILED`. | Correct the cause and retry. |
 
 ## Troubleshooting
 
-### Problem: Scheduler not running
+**A scheduled post did not publish.**
 
-**Check 1: Redis state**
-```bash
-redis-cli GET scheduler:nextExecutionAt
-redis-cli GET scheduler:activeJobId
-```
+1. Check that the worker runs: `curl http://127.0.0.1:3003/ready`. In Docker, run `docker exec threads-backend curl -s http://localhost:3003/ready`.
+2. If `events` is `false`, MongoDB is not a replica set or has no primary. Read the worker log.
+3. If `queue` is `false`, check `REDIS_HOST`, `REDIS_PORT`, and `REDIS_PASSWORD`.
+4. If both are `true`, open the post. Its status, error, and account show the cause. Check that the account is active.
 
-**Check 2: BullMQ jobs**
-```bash
-curl http://localhost:3001/api/monitoring/queue/scheduler-meta
-```
+**The worker stops immediately.** The last line of its log gives the reason and the correction. Read [Startup](#startup).
 
-**Fix**: Force immediate check
-```typescript
-await eventDrivenScheduler.scheduleImmediateCheck();
-```
+**The host cannot connect to MongoDB in Docker, but the containers can.** The replica set announces the address `mongodb:27017`, which the host does not know. Add `directConnection=true` to `MONGODB_URI`.
 
-### Problem: Post not published at scheduled time
+**A post needs review.** Look for it on Threads. The app does not send it again.
 
-**Check 1: Post exists & is SCHEDULED**
-```bash
-# MongoDB
-db.posts.findOne({ status: "SCHEDULED" })
-```
+**A post from an older release stays in `PUBLISHING`.** Run `npm run cleanup-stuck-posts`. The script handles only posts without an execution. The worker manages all others.
 
-**Check 2: Worker running**
-```bash
-npm run worker
-# Should show active jobs
-```
+**A page does not say "Live".** Check `http://localhost:3001/ready`. If the API is ready, check that the proxy does not buffer `/api/events`.
 
-**Check 3: BullMQ queue has job**
-```bash
-curl http://localhost:3001/api/monitoring/queue/post-publishing
-```
+Logs: `docker logs threads-backend`, or `apps/backend/logs/` for the PM2 files.
 
-### Problem: MongoDB connection failed
+## Tests
 
-```bash
-# Check if MongoDB is running
-docker-compose ps mongodb
+| Suite | What it covers | Services |
+| --- | --- | --- |
+| `npm run test:integration:isolated` | Services, routes, and Excel import | Disposable MongoDB and Redis |
+| `npm run test:studio:isolated` | Change streams, scheduling, recovery, transactions, and release changes | Disposable replica set and Redis |
+| `npm run test:browser -w apps/frontend` | UI in a real browser | Mock API |
+| `npm run test:studio:performance` | Load for 10 minutes and an idle window of 15 minutes, with the built processes | Disposable containers |
 
-# View logs
-docker-compose logs mongodb
+All suites replace the Threads API with a fake. No suite proves that Threads accepts a post. The performance run writes its numbers to `.ctx/reports/deliver-studio-without-polling/`.
 
-# Restart MongoDB
-docker-compose restart mongodb
-```
+Never run the integration tests against a database or Redis that you want to keep. Their cleanup deletes all data.
 
-### Problem: Redis connection failed
+## Source map
 
-```bash
-# Test Redis
-redis-cli ping
-# Output: PONG
-
-# Check config
-echo $REDIS_HOST
-echo $REDIS_PORT
-
-# Restart Redis
-docker-compose restart redis
-```
-
-### Problem: Worker not processing jobs
-
-```bash
-# Ensure worker process is running
-npm run dev:worker
-
-# Check logs
-docker-compose logs backend | grep -i worker
-
-# Verify Redis connection
-docker exec -it threads-redis redis-cli ping
-# Expected: PONG
-```
-
-### Problem: OAuth callback fails
-
-- Ensure `THREADS_REDIRECT_URI` matches Meta app settings exactly
-- Check `THREADS_CLIENT_ID` and `THREADS_CLIENT_SECRET` are correct
-- Verify redirect URI is whitelisted in Meta app
-
-### Problem: Posts stuck in PUBLISHING
-
-```bash
-# Run cleanup script
-cd apps/backend
-npm run cleanup-stuck-posts
-
-# Or use API endpoint
-curl -X POST http://localhost:3001/api/posts/{postId}/fix-stuck
-```
-
-### Problem: Scheduled posts not publishing
-
-- Verify post status is `SCHEDULED` (not `DRAFT`)
-- Check scheduled time is in future (uses `Asia/Ho_Chi_Minh` timezone)
-- Ensure worker process is running
-- Review scheduler logs: `docker-compose logs backend | grep -i scheduler`
-
----
-
-## Edge Cases & Handling
-
-### 1. Post Scheduled Before Current Next Execution
-
-**Scenario**: Current job scheduled for 15:00, new post for 14:30
-
-**Handling**:
-```
-onPostScheduled(post2Id, 14:30)
-  ├─ Check Redis: nextExecutionAt = 15:00
-  ├─ Compare: 14:30 < 15:00 → Earlier!
-  ├─ Remove job scheduled for 15:00
-  ├─ Create new job for 14:30
-  └─ Update Redis
-```
-
-**Result**: ✅ Earlier post published first
-
-### 2. All Scheduled Posts Deleted
-
-**Scenario**: User deletes only scheduled post
-
-**Handling**:
-```
-onPostCancelled(postId)
-  ├─ Query: Any SCHEDULED posts?
-  ├─ Result: None
-  ├─ Clear Redis state
-  └─ No new job created
-```
-
-**Result**: ✅ System idle, no wasted job
-
-### 3. Server Crash During Execution
-
-**Scenario**: Worker dies while processing posts
-
-**Handling on Restart**:
-```
-initialize()
-  ├─ Load nextExecutionAt from Redis
-  ├─ Check BullMQ job exists
-  ├─ If missing: Query earliest post, recreate job
-  └─ Resume scheduling
-```
-
-**Result**: ✅ No posts lost, automatic recovery
-
-### 4. Recurring Post Rescheduling
-
-**Scenario**: Weekly post publishes, next occurrence next week
-
-**Handling**:
-```
-processDuePosts() [for weekly post]
-  ├─ Publish to Threads
-  ├─ Calculate next occurrence (next Monday)
-  ├─ Update scheduledAt in MongoDB
-  ├─ scheduleNextCheck() finds it
-  └─ Creates job for next week
-```
-
-**Result**: ✅ Recurring posts self-manage
-
-### 5. Race Condition: Multiple Scheduler Jobs
-
-**Scenario**: Two workers both create scheduler jobs
-
-**Handling**:
-```
-Job ID = `scheduler-check-{timestamp}`
-
-Worker 1: Add job-1735312200000
-BullMQ: ✅ Accepted
-
-Worker 2: Add job-1735312200000
-BullMQ: Already exists, skip ✅
-```
-
-**Result**: ✅ Idempotent, no duplicates
-
----
-
-## Refactoring Roadmap
-
-### Current Technical Debt
-
-1. **Worker Decomposition** - `worker.ts` is ~1000 lines mixed logic
-2. **Post Service Cleanup** - Status transitions scattered across files
-3. **Error Handling** - Error classification embedded in worker
-4. **Frontend Components** - Some components too large (PostRow, PostsList)
-
-### Planned Improvements
-
-#### 1. Backend Refactoring
-
-**A. Worker Decomposition**
-- Create `PublishingJobProcessor.ts` - Move job processing logic
-- Create `ErrorClassificationService.ts` - Move error classification
-- Create `PostRecoveryService.ts` - Move stalled job recovery
-- Create `NotificationService.ts` - Future: alerting on failures
-
-**B. Post Service Cleanup**
-- Move status transition logic to `Post.ts` methods or `PostService.ts`
-- Standardize `publishingProgress` updates with helper `updatePostProgress(post, step, status)`
-
-**C. Unified Scheduler Logic**
-- Deprecate `SchedulerService` (polling) once event-driven is stable
-- Move scheduling calculations to `SchedulingDomain.ts` for reusability
-
-#### 2. Frontend Refactoring
-
-**A. Component Decomposition**
-- Extract `PostStatusBadge` from `PostRow.tsx`
-- Extract `PostProgressIndicator` from `PostRow.tsx`
-- Move API calls from components to custom hooks
-
-**B. Constants and Types**
-- Centralize type definitions in dedicated `types` folder
-- Share interfaces across frontend/backend
-
-### Immediate Action Plan
-
-1. **Extract Error Classification** - Low-hanging fruit, move to `src/services/ErrorService.ts`
-2. **Standardize Logging** - Consistent logger usage with metadata
-3. **Clean up Dead Code** - Remove commented-out code in `worker.ts`
-
-### Status Check
-
-- **Chaos Level**: High in `worker.ts`, Moderate in `PostRow.tsx`
-- **Risk**: High (Worker handles critical publishing logic)
-- **Strategy**: Incremental refactoring, extract pure functions first
-
----
-
-## API Reference
-
-### Posts Endpoints
-
-- `GET /api/posts` - List posts (filtering, pagination)
-- `GET /api/posts/:id` - Get single post
-- `POST /api/posts` - Create post
-- `PUT /api/posts/:id` - Update post
-- `DELETE /api/posts/:id` - Delete post
-- `POST /api/posts/:id/schedule` - Schedule post
-- `POST /api/posts/:id/publish` - Publish immediately
-- `POST /api/posts/:id/cancel` - Cancel scheduled post
-- `POST /api/posts/:id/retry` - Retry failed post
-- `POST /api/posts/:id/fix-stuck` - Fix stuck PUBLISHING post
-- `GET /api/posts/:id/progress` - Get publishing progress
-
-### Bulk Operations
-
-- `POST /api/posts/bulk-delete` - Delete multiple posts
-- `POST /api/posts/bulk-schedule` - Schedule multiple posts
-- `POST /api/posts/bulk-cancel` - Cancel multiple schedules
-- `POST /api/posts/bulk-update-status` - Update status for multiple posts
-
-### Excel Operations
-
-- `POST /api/excel/import` - Import posts from Excel
-- `POST /api/excel/check-duplicates` - Check for duplicates before import
-
-### Monitoring
-
-- `GET /api/monitoring/queue` - Queue health statistics
-- `GET /api/monitoring/jobs` - Recent job history
-- `GET /api/monitoring/queue/:queueName` - Specific queue stats
-
-### Credentials (Multi-Account)
-
-- `GET /api/credentials` - List linked Threads accounts
-- `POST /api/credentials/setup` - Add account manually
-- `GET /api/credentials/auth` - Start OAuth flow
-- `GET /api/credentials/callback` - OAuth callback
-- `DELETE /api/credentials/:id` - Unlink account
-- `PATCH /api/credentials/:id/default` - Set default account
-
----
-
-## Production Features
-
-### Idempotency & Deduplication
-
-- **Content Hash**: SHA-256 hash of content + media prevents duplicate publishing
-- **Execution Lock**: Redis-based lock prevents concurrent publishing of same post
-- **24-Hour Window**: Detects duplicates within configurable time window
-
-### Error Handling & Retries
-
-- **Automatic Retry**: 3 attempts with exponential backoff (2s → 4s → 8s)
-- **Smart Rollback**: Failed scheduled posts rollback to SCHEDULED for retry
-- **Comment Retry**: Comment failures don't fail post (separate retry logic)
-- **Error Classification**: FATAL, RETRYABLE, TRANSIENT categories
-
-### Rate Limiting
-
-- **Worker Concurrency**: 5 parallel jobs (configurable)
-- **API Rate Limit**: 10 requests/minute to Threads API
-- **Respects Quotas**: Adheres to Meta's rate limits
-
-### Resilience
-
-- **Graceful Shutdown**: Completes in-flight jobs before stopping
-- **Stalled Job Recovery**: Auto-detects and recovers stuck jobs (5min timeout)
-- **Redis Persistence**: Queue state survives worker/server restarts
-- **Version Conflict Handling**: Mongoose optimistic concurrency control
-
----
-
-## Architecture Summary
-
-The system combines:
-
-- **Event-driven scheduling** for zero-polling efficiency
-- **BullMQ delayed jobs** for precise execution timing
-- **Redis persistence** for state recovery
-- **MongoDB** as source of truth
-- **Idempotent operations** for crash-safe semantics
-- **Batch processing** for efficiency
-- **Modular adapters** for multi-platform support
-
-This design scales to millions of scheduled posts while maintaining sub-second accuracy and near-zero idle overhead.
-
----
-
-**Version**: 2.0  
-**Last Updated**: February 2026  
-**Status**: Production-Ready
+| Location | Content |
+| --- | --- |
+| `apps/backend/src/routes/` | HTTP routes |
+| `apps/backend/src/services/` | Business logic, scheduling, recovery, and events |
+| `apps/backend/src/adapters/` | Requests to Threads |
+| `apps/backend/src/models/` | Mongoose schemas and indexes |
+| `apps/backend/src/queue/` | Queue and its limits |
+| `apps/frontend/src/components/`, `hooks/`, `pages/` | Classic screens |
+| `apps/frontend/src/studio-v2/` | Studio |
+| `apps/frontend/src/live/` | Event stream client |
+| `apps/frontend/mock/` | Mock API for `npm run dev:mock` and the browser tests |
+| `shared/` | Types that the API and the UI share |
